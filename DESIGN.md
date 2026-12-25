@@ -1,13 +1,20 @@
 # Cube Magic Design
 
-This is a living document. Sections other than [Open Questions](#open-questions) describe the agreed direction; anything undecided is listed as an open question.
+This is a living document. Undecided items are listed under [Proposals](#proposals) (a suggested answer awaiting agreement) or [Open Questions](#open-questions). Everything else describes the agreed direction.
 
 ## Goals
 
 - Let a group play table-top role-playing games together through a web client.
-- Support more than one game system (e.g. Dungeons & Dragons, Pathfinder).
-- Present the game in a 3D environment.
+- Let players show each other their intended actions, so the group can discuss the outcome before anything happens.
+- Show where characters are in the game world, where they will move, what they will attack, and where they will cast spells.
+- Support the interactions common to this type of game, using Dungeons & Dragons as the basis for development.
+- Present the game in a 3D environment that pans smoothly, even in large regions.
 - Run the game from a single host PC.
+
+## Non-Goals
+
+- Implementing the specific rule set of any published game.
+- Deciding the outcome of attacks and spells. The group does this through discussion.
 
 ## Architecture
 
@@ -19,7 +26,7 @@ This is a living document. Sections other than [Open Questions](#open-questions)
          |                   |                   |
          +-------------------+-------------------+
                              |
-                          network
+                 internet or local network
                              |
                  +-----------+-----------+
                  |        Host PC        |
@@ -31,18 +38,25 @@ This is a living document. Sections other than [Open Questions](#open-questions)
 
 A standalone C++ program running on the host PC. It is responsible for:
 
-- Making game decisions.
+- Holding the authoritative game state, including the world, characters, and who owns them.
+- Tracking the action queue of every character and broadcasting changes to the other clients.
+- Working out what the players can see, and never sending them anything they should not see.
 - Accepting connections from the game master and player clients.
+- Serving the web client's files, so that the host runs a single program.
 
 ### Web Client
 
 Used by the game master and every player. It is responsible for:
 
-- Rendering the 3D environment.
+- Rendering the 3D environment, objects, and characters.
 - Providing the user interface.
 - Displaying the game's text information.
 
-Clients send user actions to the backend and present the results. They do not make game decisions themselves.
+Clients send user actions to the backend and present the resulting state.
+
+It is written in TypeScript with Three.js, using WebGPU where available and falling back to WebGL 2. It should run in any modern browser on reasonable hardware.
+
+To keep large regions smooth, terrain is split into chunks, only exposed voxel faces are drawn, and chunks outside the camera's view are skipped. Repeated objects such as trees are drawn with instancing.
 
 ### Roles
 
@@ -51,29 +65,141 @@ Clients send user actions to the backend and present the results. They do not ma
 | Game master | Exactly 1 |
 | Player | 1 or more |
 
+Every character is owned by either the game master or one of the players.
+
+### Network
+
+Play is primarily over the internet, with one or more players possibly on the host's local network. Both must be supported in the same game.
+
+Clients communicate with the backend using WebSocket over TLS.
+
+The owner's self-hosted web server acts as a reverse proxy. It handles TLS for a game address on the owner's domain and forwards that traffic to the backend. Local network players use the same address.
+
+The web server and backend will probably run on the same PC, but must also work on two computers connected over the internet. The address of each is therefore configurable, and traffic between two computers must be encrypted.
+
+## World
+
+### Voxel Grid
+
+The base world is a grid of rectangular prism voxels. X and Y are horizontal and Z is vertical.
+
+| Axis | Voxel size |
+| --- | --- |
+| X | 5 ft |
+| Y | 5 ft |
+| Z | 2.5 ft |
+
+### Region Size
+
+Regions may be as large as about 1200 ft x 1200 ft x 150 ft. That is 240 x 240 x 60 voxels, or 3,456,000 in total. At 2 bytes per voxel this is about 7 MB uncompressed, so the main challenge is expected to be rendering rather than storage.
+
+### Contents
+
+| Content | Examples | Shape |
+| --- | --- | --- |
+| Base world | Stone, dirt, grass | Voxels |
+| Environmental objects | Buildings, trees | Not restricted to voxel shapes |
+| Characters | Player characters, non-player characters, enemies | To be decided |
+
+### Visual Style
+
+The base world should look similar to Minecraft. Environmental objects should match that style without being restricted to cube shapes.
+
+## Interactions
+
+### Action Queue
+
+A player builds a queue of intended actions for a character. Queued actions are drawn in translucent form on the other clients as well as the player's own, so the group can discuss what will result. Nothing moves until the player selects "execute".
+
+| Action | Input | Depiction |
+| --- | --- | --- |
+| Select | Left click a character | To be decided |
+| Move | Right click a tile, then "move" | Translucent grey line from the start to the new position, with a translucent arrow at the destination |
+| Attack | Right click a tile, then "attack" | Translucent red line from the character's planned position to the attacked tile |
+| Cast sphere | Right click the center tile, then "cast" and "sphere", then left click a second tile to set the radius | Translucent blue sphere around the center tile |
+| Undo | Right click, then "undo" | Removes the most recent action from the queue |
+| Execute | Right click, then "execute" | Executes the entire queue: moves the character to the destination of the last move and clears all queued actions |
+
+Players can queue and execute actions at any time. Social convention, not the software, controls who acts when.
+
+The game master's undo steps back through a character's actions one at a time, including executions. Undoing an execution returns the character to its earlier position and restores its queue. Further undos then remove the restored actions one by one.
+
+The game master can queue and execute actions for every character. Each player can do so only for characters they own, and the backend enforces this.
+
+### Example Turn
+
+1. Player A selects their character.
+2. They queue a move, then an attack from the new position.
+3. They queue a sphere spell, then undo it.
+4. The group discusses the plan while looking at the translucent markers.
+5. Player A selects "execute", and everyone sees the character in its new location.
+
+## Visibility
+
+The players share one combined view, made up of everything their characters can see.
+
+| Subject | Players | Game master |
+| --- | --- | --- |
+| Player-owned characters | Always shown | Always shown |
+| Other characters | Shown only when in view of a player-owned character and not invisible | Always shown |
+| Environment in view | Shown | Shown |
+| Environment seen earlier, now out of view | Shown | Shown |
+| Environment never seen | Hidden | Shown |
+
+Invisible characters are drawn translucent to anyone who can see them.
+
+If an area changes while out of the players' view, they keep seeing the version they last saw until one of their characters sees the area again.
+
+### Queued Actions of Other Characters
+
+The game master sees every queue in full. For characters owned by the game master, players see:
+
+| Character | What players see of its queue |
+| --- | --- |
+| Not invisible or hidden | Only the sections in view of a player-owned character, including when the character is moving into or out of view |
+| Invisible or hidden | Nothing |
+
+### Line of Sight
+
+At first, only solid obstacles block sight. Darkness, fog, rain, and similar factors will be added later, so the visibility code should allow for more factors.
+
+## Map Creation
+
+Maps are made in the application. The game master can edit the map during a game, using a toggle in their web client to switch edit mode on and off. Edits are sent to players only when the game master leaves edit mode, and are then subject to the visibility rules.
+
+## Planned Features
+
+- Character sheets for each character.
+- Turn order, advanced by the game master. It only informs players who goes next and does not restrict actions.
+- Dice rolls.
+- A searchable index of game rules.
+
+## Proposals
+
+These are suggestions and have not been agreed.
+
+- **Link between two computers:** when the web server and backend are on different networks, the host PC opens an outbound encrypted link (e.g. WireGuard) to the web server, so the host's router needs no changes.
+- **Game list:** a private page on the owner's website lists available games. The backend announces itself to the page using a secret key and repeats this regularly, so that stale games drop off. Players follow a link from the list to the game address. This can be added after direct links work.
+
 ## Open Questions
 
 ### Gameplay
 
-- Which game system and edition should be supported first?
-- How are rules represented: compiled C++, data files, scripts, or a mix?
-- How much is automated, and what can the game master override?
-- Is the world grid-based, and if so, is it square, hex, or voxel?
-- What licensing constraints apply to published rules and content?
+- How far back can the game master undo?
+- Which spell area shapes are needed besides spheres (e.g. cone, line, cube)?
+- Are characters locked to the grid, and how is diagonal and vertical distance measured?
+- How are characters larger or smaller than one 5 ft space handled?
 
 ### Networking
 
-- Which transport and message format should be used?
-- Is play limited to a local network, or must it work over the internet?
 - How do clients authenticate, and how is the game master role assigned?
-- How is information hidden from players (e.g. unexplored areas, secret rolls)?
+- Which message format should be used?
 - What happens when a client disconnects and reconnects?
 
 ### Web Client
 
-- Which language, UI framework, and 3D library should be used?
-- Does the backend serve the web client's files, or is a separate web server used?
-- Which browsers and devices must be supported?
+- What hardware and frame rate should define acceptable performance?
+- Are phones and tablets supported?
 
 ### Backend
 
@@ -83,4 +209,5 @@ Clients send user actions to the backend and present the results. They do not ma
 
 ### Content
 
-- How are maps, characters, and 3D assets created and imported?
+- What should the map editor offer (e.g. voxel brushes, object placement, generated starting terrain)?
+- Where do object and character models come from, and in which format?
