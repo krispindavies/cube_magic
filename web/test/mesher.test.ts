@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildChunkMeshes, type MeshData } from "../src/mesher";
+import { buildBlockMeshes, type MeshData } from "../src/mesher";
 import { VoxelType, type RegionInfo, type Vector3Tuple } from "../src/protocol";
 import { VoxelVolume } from "../src/voxelVolume";
 
@@ -38,13 +38,13 @@ function makeVolume(size: Vector3Tuple, voxels: ReadonlyArray<readonly [Vector3T
 
 const faceCount = (mesh: MeshData | null) => (mesh === null ? 0 : mesh.indices.length / 6);
 
-describe("buildChunkMeshes", () => {
+describe("buildBlockMeshes", () => {
   it("returns nothing for air", () => {
-    expect(buildChunkMeshes(makeVolume([4, 4, 4], []), [0, 0, 0])).toEqual({ solid: null, water: null });
+    expect(buildBlockMeshes(makeVolume([4, 4, 4], []), [0, 0, 0], [4, 4, 4])).toEqual({ solid: null, water: null });
   });
 
   it("draws six faces for a lone voxel, sized in feet", () => {
-    const { solid } = buildChunkMeshes(makeVolume([4, 4, 4], [[[1, 1, 1], VoxelType.STONE]]), [0, 0, 0]);
+    const { solid } = buildBlockMeshes(makeVolume([4, 4, 4], [[[1, 1, 1], VoxelType.STONE]]), [0, 0, 0], [4, 4, 4]);
     expect(faceCount(solid)).toBe(6);
     const axis = (index: number) => [...solid!.positions].filter((_, i) => i % 3 === index);
     expect([Math.min(...axis(0)), Math.max(...axis(0))]).toEqual([5, 10]);
@@ -52,7 +52,7 @@ describe("buildChunkMeshes", () => {
   });
 
   it("winds every triangle to face along its normal", () => {
-    const { solid } = buildChunkMeshes(makeVolume([4, 4, 4], [[[1, 1, 1], VoxelType.STONE]]), [0, 0, 0]);
+    const { solid } = buildBlockMeshes(makeVolume([4, 4, 4], [[[1, 1, 1], VoxelType.STONE]]), [0, 0, 0], [4, 4, 4]);
     const { positions, normals, indices } = solid!;
     const corner = (vertex: number) => [0, 1, 2].map((axis) => positions[vertex * 3 + axis]!);
     for (let i = 0; i < indices.length; i += 3) {
@@ -65,22 +65,22 @@ describe("buildChunkMeshes", () => {
     }
   });
 
-  it("hides faces between touching voxels, including across chunks", () => {
+  it("hides faces between touching voxels, including across blocks", () => {
     const volume = makeVolume([8, 4, 4], [[[3, 1, 1], VoxelType.STONE], [[4, 1, 1], VoxelType.DIRT]]);
-    expect(faceCount(buildChunkMeshes(volume, [0, 0, 0]).solid)).toBe(5);
-    expect(faceCount(buildChunkMeshes(volume, [1, 0, 0]).solid)).toBe(5);
+    expect(faceCount(buildBlockMeshes(volume, [0, 0, 0], [4, 4, 4]).solid)).toBe(5);
+    expect(faceCount(buildBlockMeshes(volume, [4, 0, 0], [8, 4, 4]).solid)).toBe(5);
   });
 
   it("shows ground through water but not water against ground", () => {
     const volume = makeVolume([4, 4, 4], [[[1, 1, 1], VoxelType.DIRT], [[1, 1, 2], VoxelType.WATER]]);
-    const { solid, water } = buildChunkMeshes(volume, [0, 0, 0]);
+    const { solid, water } = buildBlockMeshes(volume, [0, 0, 0], [4, 4, 4]);
     expect(faceCount(solid)).toBe(6);
     expect(faceCount(water)).toBe(5);
   });
 
   it("skips the underside of the region", () => {
     const volume = makeVolume([4, 4, 4], [[[1, 1, 0], VoxelType.STONE]]);
-    expect(faceCount(buildChunkMeshes(volume, [0, 0, 0]).solid)).toBe(5);
+    expect(faceCount(buildBlockMeshes(volume, [0, 0, 0], [4, 4, 4]).solid)).toBe(5);
   });
 });
 

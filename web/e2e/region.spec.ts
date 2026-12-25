@@ -45,3 +45,9 @@ test("reports lost graphics", async ({ page }) => {
   });
   await expect(page.locator("#status")).toContainText("The browser stopped the 3D view", { timeout: 30_000 });
 });
+
+test("keeps the highest quality when asked", async ({ page }) => {
+  await page.goto("/?quality=high");
+  await expect(page.locator("body")).toHaveAttribute("data-state", "ready", { timeout: 60_000 });
+  await expect(page.locator("#stats")).toContainText("Quality high: edge smoothing on, 100% resolution");
+});

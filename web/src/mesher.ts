@@ -11,7 +11,7 @@ export interface MeshData {
   readonly indices: Uint32Array<ArrayBuffer>;
 }
 
-export interface ChunkMeshes {
+export interface BlockMeshes {
   readonly solid: MeshData | null;
   readonly water: MeshData | null;
 }
@@ -95,13 +95,11 @@ function layerFor(type: number, face: Face): number {
   }
 }
 
-/** Builds meshes from the exposed faces of one chunk. */
-export function buildChunkMeshes(volume: VoxelVolume, chunkPosition: Vector3Tuple): ChunkMeshes {
-  const { chunkEdge, size, voxelSize } = volume.info;
+/** Builds meshes from the exposed faces of the voxels from start up to, but not including, end. */
+export function buildBlockMeshes(volume: VoxelVolume, start: Vector3Tuple, end: Vector3Tuple): BlockMeshes {
+  const { voxelSize } = volume.info;
   const solid = new MeshBuilder(voxelSize);
   const water = new MeshBuilder(voxelSize);
-  const start = chunkPosition.map((position) => position * chunkEdge) as [number, number, number];
-  const end = start.map((first, axis) => Math.min(first + chunkEdge, size[axis]!)) as [number, number, number];
 
   for (let z = start[2]; z < end[2]; z++) {
     for (let y = start[1]; y < end[1]; y++) {

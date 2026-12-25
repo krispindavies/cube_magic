@@ -56,7 +56,9 @@ Clients send user actions to the backend and present the resulting state.
 
 It is written in TypeScript with Three.js, using WebGPU where available and falling back to WebGL 2. It should run in any modern browser on reasonable hardware. The performance target is 60 frames per second at 1080p on an integrated AMD GPU.
 
-To keep large regions smooth, terrain is split into chunks, only exposed voxel faces are drawn, and chunks outside the camera's view are skipped. Repeated objects such as trees are drawn with instancing.
+By default the client lowers its drawing quality on slower computers, first by turning off edge smoothing and then by reducing resolution. Players can choose the highest quality instead.
+
+To keep large regions smooth, terrain is drawn in blocks, only exposed voxel faces are drawn, and blocks outside the camera's view are skipped. Repeated objects such as trees are drawn with instancing.
 
 ### Roles
 
@@ -173,6 +175,7 @@ Maps are made in the application. The game master can edit the map during a game
 - Turn order, advanced by the game master. It only informs players who goes next and does not restrict actions.
 - Dice rolls.
 - A searchable index of game rules.
+- A settings section in the web client, including the quality setting (currently set in the page address).
 
 ## Proposals
 

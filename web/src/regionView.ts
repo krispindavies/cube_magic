@@ -1,18 +1,32 @@
 import * as THREE from "three/webgpu";
-import { attribute, texture, uv } from "three/tsl";
+import { attribute, output, sRGBTransferOETF, texture, uv, vec4 } from "three/tsl";
 import { MapControls } from "three/addons/controls/MapControls.js";
 
 import { panOffset, type KeyboardInput } from "./keyboardCamera";
-import type { ChunkMeshes, MeshData } from "./mesher";
+import type { BlockMeshes, MeshData } from "./mesher";
 import type { RegionInfo } from "./protocol";
+import { HIGHEST_QUALITY, type QualityLevel } from "./quality";
 import { generateTexturePixels, TEXTURE_EDGE, TextureLayer } from "./textureLayers";
 
 const SKY_COLOR = 0x9cc7e8;
 const TURN_RADIANS_PER_SECOND = 1.6;
 const MAX_PIXEL_RATIO = 2;
+const SMOOTHING_SAMPLES = 4;
 const UP = new THREE.Vector3(0, 0, 1);
 
-/** The 3D view of a region. One unit is one foot, and Z is up. */
+/** Draws to a multisampled image, which is then copied to the screen. */
+interface Smoothing {
+  readonly target: THREE.RenderTarget;
+  readonly copyMaterial: THREE.NodeMaterial;
+  readonly screenCopy: THREE.QuadMesh;
+}
+
+/**
+ * The 3D view of a region. One unit is one foot, and Z is up.
+ *
+ * Materials write final sRGB colors themselves (see writeScreenColors). Otherwise Three.js draws
+ * to a high-precision image and then copies it to the screen, which is slow on older GPUs.
+ */
 export class RegionView {
   readonly renderer: THREE.WebGPURenderer;
   private readonly scene = new THREE.Scene();
@@ -21,6 +35,11 @@ export class RegionView {
   private readonly bounds = new THREE.Box3();
   private readonly solidMaterial: THREE.MeshLambertNodeMaterial;
   private readonly waterMaterial: THREE.MeshLambertNodeMaterial;
+  /** Used while edge smoothing is on. */
+  private smoothing: Smoothing | null = null;
+  private quality = HIGHEST_QUALITY;
+  /** What the last frame drew, not counting the copy to the screen. */
+  sceneStats = { drawCalls: 0, triangles: 0 };
 
   /** Calls onGraphicsLost if the browser takes the GPU away, after which nothing can be drawn. */
   constructor(
@@ -28,8 +47,10 @@ export class RegionView {
     forceWebGL: boolean,
     private readonly onGraphicsLost: () => void,
   ) {
-    this.renderer = new THREE.WebGPURenderer({ canvas, antialias: true, forceWebGL });
-    this.scene.background = new THREE.Color(SKY_COLOR);
+    this.renderer = new THREE.WebGPURenderer({ canvas, antialias: false, forceWebGL });
+    // Turns off the conversion Three.js would do, because materials already did it.
+    this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+    this.scene.background = new THREE.Color().setHex(SKY_COLOR, THREE.LinearSRGBColorSpace);
 
     const sun = new THREE.DirectionalLight(0xfff4e0, 2.6);
     sun.position.set(0.45, -0.7, 1);
@@ -77,13 +98,19 @@ export class RegionView {
     this.resize();
   }
 
+  setQuality(quality: QualityLevel): void {
+    this.quality = quality;
+    this.resize();
+  }
+
   resize(): void {
     const width = Math.max(1, this.canvas.clientWidth);
     const height = Math.max(1, this.canvas.clientHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO) * this.quality.resolutionScale);
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.updateSmoothing();
   }
 
   showRegion(info: RegionInfo): void {
@@ -94,7 +121,7 @@ export class RegionView {
     this.controls.update();
   }
 
-  addChunk(meshes: ChunkMeshes): void {
+  addBlock(meshes: BlockMeshes): void {
     if (meshes.solid !== null) {
       this.scene.add(createMesh(meshes.solid, this.solidMaterial));
     }
@@ -107,7 +134,29 @@ export class RegionView {
     this.applyKeyboard(input, seconds);
     this.controls.update(seconds);
     this.keepTargetInBounds();
+    this.renderer.setRenderTarget(this.smoothing?.target ?? null);
     this.renderer.render(this.scene, this.camera);
+    const { drawCalls, triangles } = this.renderer.info.render;
+    this.sceneStats = { drawCalls, triangles };
+    if (this.smoothing !== null) {
+      this.renderer.setRenderTarget(null);
+      this.smoothing.screenCopy.render(this.renderer);
+    }
+  }
+
+  private updateSmoothing(): void {
+    if (!this.quality.smoothEdges) {
+      this.smoothing?.target.dispose();
+      this.smoothing?.copyMaterial.dispose();
+      this.smoothing = null;
+      return;
+    }
+    const { width, height } = this.renderer.domElement;
+    if (this.smoothing === null) {
+      this.smoothing = createSmoothing(width, height);
+    } else {
+      this.smoothing.target.setSize(width, height);
+    }
   }
 
   private applyKeyboard(input: KeyboardInput, seconds: number): void {
@@ -130,6 +179,15 @@ export class RegionView {
   }
 }
 
+function createSmoothing(width: number, height: number): Smoothing {
+  const target = new THREE.RenderTarget(width, height, { samples: SMOOTHING_SAMPLES });
+  const copyMaterial = new THREE.NodeMaterial();
+  copyMaterial.fragmentNode = texture(target.texture);
+  copyMaterial.depthTest = false;
+  copyMaterial.depthWrite = false;
+  return { target, copyMaterial, screenCopy: new THREE.QuadMesh(copyMaterial) };
+}
+
 function createTerrainTexture(): THREE.DataArrayTexture {
   const layerCount = Object.keys(TextureLayer).length;
   const result = new THREE.DataArrayTexture(generateTexturePixels(), TEXTURE_EDGE, TEXTURE_EDGE, layerCount);
@@ -145,7 +203,14 @@ function createTerrainTexture(): THREE.DataArrayTexture {
 function createTerrainMaterial(terrainTexture: THREE.DataArrayTexture): THREE.MeshLambertNodeMaterial {
   const material = new THREE.MeshLambertNodeMaterial();
   material.colorNode = texture(terrainTexture, uv()).depth(attribute<"float">("layer", "float").round().toInt()).rgb;
+  writeScreenColors(material);
   return material;
+}
+
+/** Makes a material write final sRGB colors. Every material in the scene needs this. */
+function writeScreenColors(material: THREE.NodeMaterial): void {
+  const color = output as THREE.Node<"vec4">;
+  material.outputNode = vec4(sRGBTransferOETF(color.rgb) as THREE.Node<"vec3">, color.a);
 }
 
 function createMesh(data: MeshData, material: THREE.Material): THREE.Mesh {
@@ -155,7 +220,7 @@ function createMesh(data: MeshData, material: THREE.Material): THREE.Mesh {
   geometry.setAttribute("uv", new THREE.BufferAttribute(data.uvs, 2));
   geometry.setAttribute("layer", new THREE.BufferAttribute(data.layers, 1));
   geometry.setIndex(new THREE.BufferAttribute(data.indices, 1));
-  // Three.js uses the bounding sphere to skip chunks outside the camera's view.
+  // Three.js uses the bounding sphere to skip blocks outside the camera's view.
   geometry.computeBoundingSphere();
   const mesh = new THREE.Mesh(geometry, material);
   mesh.matrixAutoUpdate = false;

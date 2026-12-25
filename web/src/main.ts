@@ -1,5 +1,6 @@
 import { FrameStats } from "./frameStats";
 import { readKeyboard } from "./keyboardCamera";
+import { AutoQuality, HIGHEST_QUALITY, readQualityMode } from "./quality";
 import { RegionView } from "./regionView";
 import type { WorkerMessage } from "./workerMessages";
 
@@ -63,8 +64,8 @@ function loadRegion(view: RegionView): void {
       case "progress":
         setState("loading", `Loading region… ${Math.floor((100 * message.received) / message.total)}%`);
         break;
-      case "chunkMeshes":
-        view.addChunk(message.meshes);
+      case "blockMeshes":
+        view.addBlock(message.meshes);
         break;
       case "complete":
         setState("ready", "");
@@ -83,7 +84,13 @@ async function start(): Promise<void> {
     setState("error", "The browser stopped the 3D view. Reload the page, or add ?renderer=webgl to the address."),
   );
   await view.initialize();
-  window.addEventListener("resize", () => view.resize());
+
+  // Add ?quality=high to the address to always use the highest quality.
+  const autoQuality = readQualityMode(location.search) === "auto" ? new AutoQuality() : null;
+  window.addEventListener("resize", () => {
+    autoQuality?.reset();
+    view.setQuality(autoQuality?.level ?? HIGHEST_QUALITY);
+  });
 
   const heldCodes = trackHeldKeys();
   const frameStats = new FrameStats(STATS_PERIOD_MS);
@@ -93,13 +100,20 @@ async function start(): Promise<void> {
     previousTime = time;
     view.render(readKeyboard(heldCodes), Math.min(frameMs / 1000, MAX_FRAME_SECONDS));
 
+    // Loading causes slow frames that say nothing about drawing speed.
+    if (autoQuality !== null && document.body.dataset.state === "ready" && autoQuality.addFrame(frameMs)) {
+      view.setQuality(autoQuality.level);
+    }
+
     const summary = frameStats.add(frameMs);
     if (summary !== null) {
-      const { drawCalls, triangles } = view.renderer.info.render;
+      const { drawCalls, triangles } = view.sceneStats;
+      const { smoothEdges, resolutionScale } = autoQuality?.level ?? HIGHEST_QUALITY;
       statsElement.textContent = [
         `${summary.framesPerSecond.toFixed(0)} fps (worst frame ${summary.worstFrameMs.toFixed(1)} ms)`,
         `${triangles.toLocaleString("en")} triangles, ${drawCalls} draws`,
         `${view.backendName}, ${view.renderer.domElement.width} x ${view.renderer.domElement.height}`,
+        `Quality ${autoQuality === null ? "high" : "auto"}: edge smoothing ${smoothEdges ? "on" : "off"}, ${resolutionScale * 100}% resolution`,
         `Looking at ${view.target.x.toFixed(0)}, ${view.target.y.toFixed(0)} ft`,
       ].join("\n");
     }

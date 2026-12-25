@@ -43,7 +43,17 @@ By default only the same computer can connect. There are no logins or encryption
 | Right drag, Q, or E | Rotate |
 | Mouse wheel | Zoom |
 
-The top left corner shows the frame rate and whether WebGPU or WebGL 2 is in use. Open <http://localhost:8080/?renderer=webgl> to force WebGL 2.
+The top left corner shows the frame rate, the drawing quality, and whether WebGPU or WebGL 2 is in use.
+
+### Page Address Options
+
+There is no settings section yet, so these are set in the page address, for example <http://localhost:8080/?quality=high>.
+
+| Option | Effect |
+| --- | --- |
+| `quality=auto` | Default. If the frame rate is low, turns off edge smoothing and then lowers the drawing resolution, keeping only changes that help. |
+| `quality=high` | Always uses edge smoothing and full resolution |
+| `renderer=webgl` | Uses WebGL 2 even if WebGPU is available |
 
 ## Tests
 
