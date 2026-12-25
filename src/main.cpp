@@ -3,12 +3,27 @@
 #include "cube_magic/server.hpp"
 #include "cube_magic/static_files.hpp"
 #include "cube_magic/terrain_generator.hpp"
+#include "cube_magic/underground_generator.hpp"
 
 #include <cstdlib>
 #include <exception>
 #include <iostream>
 #include <string_view>
 #include <vector>
+
+namespace {
+
+std::vector<cube_magic::Message> encodeMap(const cube_magic::Options& options) {
+    if (options.map_ == cube_magic::MapType::UNDERGROUND) {
+        const cube_magic::UndergroundMap map = cube_magic::generateUnderground(options.seed_);
+        return cube_magic::encodeRegion(map.region_, map.starting_level_);
+    }
+    const cube_magic::Region region =
+        cube_magic::generateTerrain(cube_magic::FULL_REGION_SIZE, options.seed_);
+    return cube_magic::encodeRegion(region, region.size().z_ - 1);
+}
+
+}  // namespace
 
 int main(const int argument_count, const char* const* const argument_values) {
     try {
@@ -29,9 +44,7 @@ int main(const int argument_count, const char* const* const argument_values) {
             return EXIT_FAILURE;
         }
 
-        const cube_magic::Region region =
-            cube_magic::generateTerrain(cube_magic::FULL_REGION_SIZE, options->seed_);
-        const std::vector<cube_magic::Message> messages = cube_magic::encodeRegion(region);
+        const std::vector<cube_magic::Message> messages = encodeMap(*options);
         std::size_t total_bytes = 0;
         for (const auto& message : messages) {
             total_bytes += message.size();

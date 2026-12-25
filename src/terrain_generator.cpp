@@ -1,5 +1,7 @@
 #include "cube_magic/terrain_generator.hpp"
 
+#include "cube_magic/noise.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -15,34 +17,6 @@ constexpr double WATER_LEVEL = 0.30;
 constexpr double ROCK_LEVEL = 0.66;
 constexpr double MIN_GROUND = 0.05;
 constexpr double MAX_GROUND = 0.95;
-
-/// Hashes a lattice point to [0, 1]. Used instead of <random> distributions, whose output
-/// differs between standard libraries.
-double latticeValue(const std::uint32_t x, const std::uint32_t y, const std::uint32_t seed) {
-    std::uint32_t hash = seed;
-    hash ^= x * 0x9E3779B1U;
-    hash = (hash ^ (hash >> 15U)) * 0x85EBCA77U;
-    hash ^= y * 0xC2B2AE3DU;
-    hash = (hash ^ (hash >> 13U)) * 0x27D4EB2FU;
-    hash ^= hash >> 16U;
-    return static_cast<double>(hash) / 4294967295.0;
-}
-
-double smoothStep(const double t) {
-    return t * t * (3.0 - 2.0 * t);
-}
-
-double valueNoise(const double x, const double y, const std::uint32_t seed) {
-    const auto cell_x = static_cast<std::uint32_t>(x);
-    const auto cell_y = static_cast<std::uint32_t>(y);
-    const double blend_x = smoothStep(x - std::floor(x));
-    const double blend_y = smoothStep(y - std::floor(y));
-    const double near_edge = std::lerp(latticeValue(cell_x, cell_y, seed),
-                                       latticeValue(cell_x + 1, cell_y, seed), blend_x);
-    const double far_edge = std::lerp(latticeValue(cell_x, cell_y + 1, seed),
-                                      latticeValue(cell_x + 1, cell_y + 1, seed), blend_x);
-    return std::lerp(near_edge, far_edge, blend_y);
-}
 
 /// Sums octaves of noise, normalized to [0, 1].
 double layeredNoise(const std::size_t x, const std::size_t y, const std::uint32_t seed) {

@@ -1,11 +1,20 @@
 // Decoder for the backend's binary messages. The format is described in
 // include/cube_magic/protocol.hpp.
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 export const MessageType = { REGION_INFO: 1, CHUNK: 2 } as const;
 
-export const VoxelType = { AIR: 0, STONE: 1, DIRT: 2, GRASS: 3, WATER: 4 } as const;
+export const VoxelType = {
+  AIR: 0,
+  STONE: 1,
+  DIRT: 2,
+  GRASS: 3,
+  WATER: 4,
+  CAVE_ROCK: 5,
+  BRICK: 6,
+  FLAGSTONE: 7,
+} as const;
 
 export type Vector3Tuple = readonly [x: number, y: number, z: number];
 
@@ -14,6 +23,8 @@ export interface RegionInfo {
   readonly chunkEdge: number;
   /** Region size in voxels. */
   readonly size: Vector3Tuple;
+  /** Highest level to show at first. A level is one layer of voxels, counted from 0. */
+  readonly startingLevel: number;
   /** Voxel edge lengths in feet. */
   readonly voxelSize: Vector3Tuple;
   readonly chunkCount: number;
@@ -56,10 +67,16 @@ function decodeRegionInfo(view: DataView): RegionInfo {
   if (view.byteLength !== REGION_INFO_BYTES) {
     throw new Error("Region info has the wrong length");
   }
+  const size = [view.getUint16(4, true), view.getUint16(6, true), view.getUint16(8, true)] as const;
+  const startingLevel = view.getUint16(10, true);
+  if (startingLevel >= size[2]) {
+    throw new Error("Starting level is outside the region");
+  }
   return {
     kind: "regionInfo",
     chunkEdge: view.getUint16(2, true),
-    size: [view.getUint16(4, true), view.getUint16(6, true), view.getUint16(8, true)],
+    size,
+    startingLevel,
     voxelSize: [view.getFloat32(12, true), view.getFloat32(16, true), view.getFloat32(20, true)],
     chunkCount: view.getUint32(24, true),
   };

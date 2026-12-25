@@ -51,3 +51,17 @@ test("keeps the highest quality when asked", async ({ page }) => {
   await expect(page.locator("body")).toHaveAttribute("data-state", "ready", { timeout: 60_000 });
   await expect(page.locator("#stats")).toContainText("Quality high: edge smoothing on, 100% resolution");
 });
+
+test("moves between underground levels", async ({ page }) => {
+  const problems = collectProblems(page);
+  await page.goto("http://127.0.0.1:18081/");
+  await expect(page.locator("body")).toHaveAttribute("data-state", "ready", { timeout: 60_000 });
+  const stats = page.locator("#stats");
+  await expect(stats).toContainText("Level 34", { timeout: 30_000 });
+  await page.keyboard.press("r");
+  await expect(stats).toContainText("Level 35", { timeout: 30_000 });
+  await page.keyboard.press("PageDown");
+  await page.keyboard.press("f");
+  await expect(stats).toContainText("Level 33", { timeout: 30_000 });
+  expect(problems).toEqual([]);
+});

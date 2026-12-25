@@ -36,11 +36,14 @@ GridVector chunkCounts(const GridVector& region_size) noexcept {
     return {count(region_size.x_), count(region_size.y_), count(region_size.z_)};
 }
 
-Message encodeRegionInfo(const Region& region) {
+Message encodeRegionInfo(const Region& region, const std::size_t starting_level) {
     constexpr std::size_t MAX_LENGTH = std::numeric_limits<std::uint16_t>::max();
     const GridVector& size = region.size();
     if (size.x_ > MAX_LENGTH || size.y_ > MAX_LENGTH || size.z_ > MAX_LENGTH) {
         throw std::length_error{"Region is too large for the protocol"};
+    }
+    if (starting_level >= size.z_) {
+        throw std::out_of_range{"Starting level is outside the region"};
     }
     const GridVector counts = chunkCounts(size);
     const std::size_t chunk_count = counts.x_ * counts.y_ * counts.z_;
@@ -53,7 +56,7 @@ Message encodeRegionInfo(const Region& region) {
     message.push_back(PROTOCOL_VERSION);
     appendU16(message, CHUNK_EDGE);
     appendVector(message, size);
-    appendU16(message, 0);
+    appendU16(message, starting_level);
     appendF32(message, VOXEL_SIZE_X_FT);
     appendF32(message, VOXEL_SIZE_Y_FT);
     appendF32(message, VOXEL_SIZE_Z_FT);
@@ -103,11 +106,11 @@ Message encodeChunk(const Region& region, const GridVector& chunk_position) {
     return message;
 }
 
-std::vector<Message> encodeRegion(const Region& region) {
+std::vector<Message> encodeRegion(const Region& region, const std::size_t starting_level) {
     const GridVector counts = chunkCounts(region.size());
     std::vector<Message> messages;
     messages.reserve(1 + counts.x_ * counts.y_ * counts.z_);
-    messages.push_back(encodeRegionInfo(region));
+    messages.push_back(encodeRegionInfo(region, starting_level));
     for (std::size_t z = 0; z < counts.z_; z++) {
         for (std::size_t y = 0; y < counts.y_; y++) {
             for (std::size_t x = 0; x < counts.x_; x++) {

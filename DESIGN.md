@@ -99,13 +99,26 @@ Regions may be as large as about 1200 ft x 1200 ft x 150 ft. That is 240 x 240 x
 
 | Content | Examples | Shape |
 | --- | --- | --- |
-| Base world | Stone, dirt, grass | Voxels |
+| Base world | Stone, dirt, grass, brick, flagstone | Voxels |
 | Environmental objects | Buildings, trees | Not restricted to voxel shapes |
 | Characters | Player characters, non-player characters, enemies | To be decided |
 
 ### Visual Style
 
 The base world should look similar to Minecraft. Environmental objects should match that style without being restricted to cube shapes.
+
+### Levels
+
+A level is one layer of voxels. The user chooses the highest level to show, so that they can see inside caverns and dungeons.
+
+| Level | Appearance |
+| --- | --- |
+| Chosen level and below | Opaque, with a dark top where rock or walls are cut |
+| One above | 25% opacity |
+| Two above | 10% opacity |
+| Higher | Hidden |
+
+R and Page Up raise the chosen level. F and Page Down lower it.
 
 ## Interactions
 

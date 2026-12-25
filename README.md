@@ -8,7 +8,7 @@ Cube Magic does not implement the rules of any specific game. It focuses on the 
 
 ## Status
 
-Milestone 1: the backend generates a full-size region (1200 ft x 1200 ft x 150 ft) and the web client lets you pan around it. There are no characters, actions, or logins yet.
+The backend generates a full-size region (1200 ft x 1200 ft x 150 ft), either open terrain or an underground map with caverns and a dungeon. The web client lets you pan around it and look inside one level at a time. There are no characters, actions, or logins yet.
 
 See [DESIGN.md](DESIGN.md) for the architecture and open questions.
 
@@ -42,6 +42,19 @@ By default only the same computer can connect. There are no logins or encryption
 | Left drag, WASD, or arrow keys | Pan |
 | Right drag, Q, or E | Rotate |
 | Mouse wheel | Zoom |
+| R or Page Up | Show one level higher |
+| F or Page Down | Show one level lower |
+
+A level is one layer of voxels, 2.5 ft tall. The two levels above the chosen one are translucent, and higher ones are hidden.
+
+### Test Maps
+
+| Command | Map |
+| --- | --- |
+| `./build/cube_magic_server` | Open terrain with hills and lakes |
+| `./build/cube_magic_server --map underground` | Caverns in the west, joined to a two-floor dungeon in the east |
+
+Add `--seed <number>` for a different version. The dungeon's layout stays the same.
 
 The top left corner shows the frame rate, the drawing quality, and whether WebGPU or WebGL 2 is in use.
 

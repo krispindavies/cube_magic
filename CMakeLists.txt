@@ -14,12 +14,14 @@ find_package(Boost 1.83 REQUIRED)
 find_package(Threads REQUIRED)
 
 add_library(cube_magic_core STATIC
+    src/noise.cpp
     src/options.cpp
     src/protocol.cpp
     src/region.cpp
     src/server.cpp
     src/static_files.cpp
     src/terrain_generator.cpp
+    src/underground_generator.cpp
 )
 target_include_directories(cube_magic_core PUBLIC include)
 target_link_libraries(cube_magic_core PUBLIC Boost::headers Threads::Threads)
@@ -39,6 +41,7 @@ if(BUILD_TESTING)
         test/region_test.cpp
         test/static_files_test.cpp
         test/terrain_generator_test.cpp
+        test/underground_generator_test.cpp
     )
     target_link_libraries(cube_magic_tests PRIVATE cube_magic_core GTest::gtest_main)
     gtest_discover_tests(cube_magic_tests)

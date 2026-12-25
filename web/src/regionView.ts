@@ -3,16 +3,28 @@ import { attribute, output, sRGBTransferOETF, texture, uv, vec4 } from "three/ts
 import { MapControls } from "three/addons/controls/MapControls.js";
 
 import { panOffset, type KeyboardInput } from "./keyboardCamera";
-import type { BlockMeshes, MeshData } from "./mesher";
+import type { BlockMeshes, CutMeshes, LeveledMeshData, MeshData } from "./mesher";
 import type { RegionInfo } from "./protocol";
 import { HIGHEST_QUALITY, type QualityLevel } from "./quality";
 import { generateTexturePixels, TEXTURE_EDGE, TextureLayer } from "./textureLayers";
 
 const SKY_COLOR = 0x9cc7e8;
+/** Shown around the region while its top levels are hidden. */
+const CUTAWAY_COLOR = 0x1b1a20;
+/** Opacity of the levels just above the shown ones, nearest first. */
+const GHOST_OPACITIES = [0.25, 0.1] as const;
+const WATER_OPACITY = 0.72;
+/** Fraction of the way the view moves toward a newly shown level in one second. */
+const LEVEL_FOLLOW_RATE = 0.9999;
 const TURN_RADIANS_PER_SECOND = 1.6;
 const MAX_PIXEL_RATIO = 2;
 const SMOOTHING_SAMPLES = 4;
 const UP = new THREE.Vector3(0, 0, 1);
+
+interface LeveledMesh {
+  readonly mesh: THREE.Mesh;
+  readonly levelEnds: Uint32Array;
+}
 
 /** Draws to a multisampled image, which is then copied to the screen. */
 interface Smoothing {
@@ -35,6 +47,13 @@ export class RegionView {
   private readonly bounds = new THREE.Box3();
   private readonly solidMaterial: THREE.MeshLambertNodeMaterial;
   private readonly waterMaterial: THREE.MeshLambertNodeMaterial;
+  private readonly ghostMaterials: readonly THREE.MeshLambertNodeMaterial[];
+  private readonly blocks: LeveledMesh[] = [];
+  private cutMeshes: THREE.Mesh[] = [];
+  private info: RegionInfo | null = null;
+  private level = 0;
+  /** Height the view is moving toward, in feet. */
+  private targetHeight = 0;
   /** Used while edge smoothing is on. */
   private smoothing: Smoothing | null = null;
   private quality = HIGHEST_QUALITY;
@@ -50,7 +69,7 @@ export class RegionView {
     this.renderer = new THREE.WebGPURenderer({ canvas, antialias: false, forceWebGL });
     // Turns off the conversion Three.js would do, because materials already did it.
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-    this.scene.background = new THREE.Color().setHex(SKY_COLOR, THREE.LinearSRGBColorSpace);
+    this.setBackground(SKY_COLOR);
 
     const sun = new THREE.DirectionalLight(0xfff4e0, 2.6);
     sun.position.set(0.45, -0.7, 1);
@@ -61,10 +80,8 @@ export class RegionView {
 
     const terrainTexture = createTerrainTexture();
     this.solidMaterial = createTerrainMaterial(terrainTexture);
-    this.waterMaterial = createTerrainMaterial(terrainTexture);
-    this.waterMaterial.transparent = true;
-    this.waterMaterial.opacity = 0.72;
-    this.waterMaterial.depthWrite = false;
+    this.waterMaterial = createTranslucentMaterial(terrainTexture, WATER_OPACITY);
+    this.ghostMaterials = GHOST_OPACITIES.map((opacity) => createTranslucentMaterial(terrainTexture, opacity));
 
     // The controls read the up direction when they are created.
     this.camera.up.copy(UP);
@@ -83,6 +100,11 @@ export class RegionView {
 
   get target(): THREE.Vector3 {
     return this.controls.target;
+  }
+
+  /** Highest level drawn at full opacity. */
+  get shownLevel(): number {
+    return this.level;
   }
 
   async initialize(): Promise<void> {
@@ -116,22 +138,43 @@ export class RegionView {
   showRegion(info: RegionInfo): void {
     const size = new THREE.Vector3(...info.size).multiply(new THREE.Vector3(...info.voxelSize));
     this.bounds.set(new THREE.Vector3(), size);
-    this.controls.target.set(size.x / 2, size.y / 2, size.z * 0.4);
+    this.info = info;
+    this.level = info.startingLevel;
+    this.targetHeight = this.heightFor(this.level);
+    this.controls.target.set(size.x / 2, size.y / 2, this.targetHeight);
     this.camera.position.copy(this.controls.target).add(new THREE.Vector3(0, -size.y * 0.42, size.y * 0.3));
     this.controls.update();
   }
 
   addBlock(meshes: BlockMeshes): void {
-    if (meshes.solid !== null) {
-      this.scene.add(createMesh(meshes.solid, this.solidMaterial));
+    this.addLeveledMesh(meshes.solid, this.solidMaterial);
+    this.addLeveledMesh(meshes.water, this.waterMaterial);
+  }
+
+  /** Hides everything above a level, except for the translucent levels just above it. */
+  showLevel(meshes: CutMeshes): void {
+    this.level = meshes.level;
+    for (const block of this.blocks) {
+      showUpTo(block, this.level);
     }
-    if (meshes.water !== null) {
-      this.scene.add(createMesh(meshes.water, this.waterMaterial));
+
+    for (const mesh of this.cutMeshes) {
+      this.scene.remove(mesh);
+      mesh.geometry.dispose();
     }
+    this.cutMeshes = [];
+    this.addCutMesh(meshes.solidTops, this.solidMaterial, 0);
+    this.addCutMesh(meshes.waterTops, this.waterMaterial, 0);
+    // Draw translucent levels from the bottom up, after the water below them.
+    meshes.ghosts.forEach((ghost, index) => this.addCutMesh(ghost, this.ghostMaterials[index]!, index + 1));
+
+    this.targetHeight = this.heightFor(this.level);
+    this.setBackground(this.isCut(this.level) ? CUTAWAY_COLOR : SKY_COLOR);
   }
 
   render(input: KeyboardInput, seconds: number): void {
     this.applyKeyboard(input, seconds);
+    this.followLevel(seconds);
     this.controls.update(seconds);
     this.keepTargetInBounds();
     this.renderer.setRenderTarget(this.smoothing?.target ?? null);
@@ -142,6 +185,54 @@ export class RegionView {
       this.renderer.setRenderTarget(null);
       this.smoothing.screenCopy.render(this.renderer);
     }
+  }
+
+  private setBackground(color: number): void {
+    this.scene.background = new THREE.Color().setHex(color, THREE.LinearSRGBColorSpace);
+  }
+
+  private addLeveledMesh(data: LeveledMeshData | null, material: THREE.Material): void {
+    if (data === null) {
+      return;
+    }
+    const block = { mesh: createMesh(data, material), levelEnds: data.levelEnds };
+    showUpTo(block, this.level);
+    this.blocks.push(block);
+    this.scene.add(block.mesh);
+  }
+
+  private addCutMesh(data: MeshData | null, material: THREE.Material | undefined, renderOrder: number): void {
+    if (data === null || material === undefined) {
+      return;
+    }
+    const mesh = createMesh(data, material);
+    mesh.renderOrder = renderOrder;
+    this.cutMeshes.push(mesh);
+    this.scene.add(mesh);
+  }
+
+  private isCut(level: number): boolean {
+    return this.info !== null && level < this.info.size[2] - 1;
+  }
+
+  /** Height in feet to look at while a level is shown. */
+  private heightFor(level: number): number {
+    if (this.info === null) {
+      return 0;
+    }
+    const levelHeight = this.info.voxelSize[2];
+    const uncutHeight = this.info.size[2] * levelHeight * 0.4;
+    // Regions that start uncut have open sky on top, so stay near the ground until the cut reaches it.
+    const followsCut = this.isCut(this.info.startingLevel);
+    const cutHeight = (level + 1) * levelHeight;
+    return followsCut ? cutHeight : Math.min(cutHeight, uncutHeight);
+  }
+
+  private followLevel(seconds: number): void {
+    const remaining = this.targetHeight - this.controls.target.z;
+    const step = Math.abs(remaining) < 0.01 ? remaining : remaining * (1 - (1 - LEVEL_FOLLOW_RATE) ** seconds);
+    this.controls.target.z += step;
+    this.camera.position.z += step;
   }
 
   private updateSmoothing(): void {
@@ -188,6 +279,12 @@ function createSmoothing(width: number, height: number): Smoothing {
   return { target, copyMaterial, screenCopy: new THREE.QuadMesh(copyMaterial) };
 }
 
+function showUpTo(block: LeveledMesh, level: number): void {
+  const count = block.levelEnds[level] ?? 0;
+  block.mesh.geometry.setDrawRange(0, count);
+  block.mesh.visible = count > 0;
+}
+
 function createTerrainTexture(): THREE.DataArrayTexture {
   const layerCount = Object.keys(TextureLayer).length;
   const result = new THREE.DataArrayTexture(generateTexturePixels(), TEXTURE_EDGE, TEXTURE_EDGE, layerCount);
@@ -196,6 +293,9 @@ function createTerrainTexture(): THREE.DataArrayTexture {
   result.magFilter = THREE.NearestFilter;
   result.minFilter = THREE.LinearMipmapLinearFilter;
   result.generateMipmaps = true;
+  // Merged faces repeat the texture once per voxel.
+  result.wrapS = THREE.RepeatWrapping;
+  result.wrapT = THREE.RepeatWrapping;
   result.needsUpdate = true;
   return result;
 }
@@ -204,6 +304,17 @@ function createTerrainMaterial(terrainTexture: THREE.DataArrayTexture): THREE.Me
   const material = new THREE.MeshLambertNodeMaterial();
   material.colorNode = texture(terrainTexture, uv()).depth(attribute<"float">("layer", "float").round().toInt()).rgb;
   writeScreenColors(material);
+  return material;
+}
+
+function createTranslucentMaterial(
+  terrainTexture: THREE.DataArrayTexture,
+  opacity: number,
+): THREE.MeshLambertNodeMaterial {
+  const material = createTerrainMaterial(terrainTexture);
+  material.transparent = true;
+  material.opacity = opacity;
+  material.depthWrite = false;
   return material;
 }
 

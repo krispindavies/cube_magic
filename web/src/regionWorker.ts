@@ -1,9 +1,9 @@
 // Decodes the region and builds its meshes away from the page, so that loading never freezes it.
 
-import { buildBlockMeshes, type MeshData } from "./mesher";
+import { buildBlockMeshes, buildCutMeshes, type MeshData } from "./mesher";
 import { decodeMessage } from "./protocol";
 import { VoxelVolume } from "./voxelVolume";
-import type { WorkerMessage } from "./workerMessages";
+import type { WorkerMessage, WorkerRequest } from "./workerMessages";
 
 const PROGRESS_INTERVAL = 50;
 
@@ -12,6 +12,9 @@ const PROGRESS_INTERVAL = 50;
  * height. Larger blocks need fewer draws, but skip less terrain outside the camera's view.
  */
 const BLOCK_EDGE = 40;
+
+/** Number of translucent levels above the cut. */
+const GHOST_COUNT = 2;
 
 let volume: VoxelVolume | undefined;
 
@@ -26,11 +29,15 @@ function buffersOf(mesh: MeshData | null): Transferable[] {
 }
 
 function buildAllMeshes(region: VoxelVolume): void {
-  const [sizeX, sizeY, sizeZ] = region.info.size;
+  const [sizeX, sizeY] = region.info.size;
   for (let y = 0; y < sizeY; y += BLOCK_EDGE) {
     for (let x = 0; x < sizeX; x += BLOCK_EDGE) {
-      const end = [Math.min(x + BLOCK_EDGE, sizeX), Math.min(y + BLOCK_EDGE, sizeY), sizeZ] as const;
-      const meshes = buildBlockMeshes(region, [x, y, 0], end);
+      const meshes = buildBlockMeshes(region, {
+        startX: x,
+        startY: y,
+        endX: Math.min(x + BLOCK_EDGE, sizeX),
+        endY: Math.min(y + BLOCK_EDGE, sizeY),
+      });
       if (meshes.solid !== null || meshes.water !== null) {
         send({ kind: "blockMeshes", meshes }, [...buffersOf(meshes.solid), ...buffersOf(meshes.water)]);
       }
@@ -38,7 +45,16 @@ function buildAllMeshes(region: VoxelVolume): void {
   }
 }
 
-function handle(buffer: ArrayBuffer): void {
+function sendCutMeshes(level: number): void {
+  if (volume === undefined || !volume.isComplete) {
+    throw new Error("Asked to show a level before the region was loaded");
+  }
+  const meshes = buildCutMeshes(volume, level, GHOST_COUNT);
+  const parts = [meshes.solidTops, meshes.waterTops, ...meshes.ghosts];
+  send({ kind: "cutMeshes", meshes }, parts.flatMap(buffersOf));
+}
+
+function handleBackendMessage(buffer: ArrayBuffer): void {
   const message = decodeMessage(buffer);
   if (message.kind === "regionInfo") {
     volume = new VoxelVolume(message);
@@ -60,9 +76,13 @@ function handle(buffer: ArrayBuffer): void {
   }
 }
 
-self.onmessage = (event: MessageEvent<ArrayBuffer>) => {
+self.onmessage = (event: MessageEvent<WorkerRequest>) => {
   try {
-    handle(event.data);
+    if (event.data instanceof ArrayBuffer) {
+      handleBackendMessage(event.data);
+    } else {
+      sendCutMeshes(event.data.level);
+    }
   } catch (error) {
     send({ kind: "error", message: error instanceof Error ? error.message : String(error) });
   }

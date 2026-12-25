@@ -10,12 +10,12 @@ namespace {
 
 TEST(TerrainGeneratorTest, SameSeedGivesSameRegion) {
     const GridVector size{40, 30, 60};
-    EXPECT_EQ(encodeRegion(generateTerrain(size, 7)), encodeRegion(generateTerrain(size, 7)));
+    EXPECT_EQ(encodeRegion(generateTerrain(size, 7), 0), encodeRegion(generateTerrain(size, 7), 0));
 }
 
 TEST(TerrainGeneratorTest, DifferentSeedsGiveDifferentRegions) {
     const GridVector size{40, 30, 60};
-    EXPECT_NE(encodeRegion(generateTerrain(size, 7)), encodeRegion(generateTerrain(size, 8)));
+    EXPECT_NE(encodeRegion(generateTerrain(size, 7), 0), encodeRegion(generateTerrain(size, 8), 0));
 }
 
 TEST(TerrainGeneratorTest, FullRegionHasEveryMaterialAndNoFloatingGround) {

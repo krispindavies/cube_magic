@@ -6,7 +6,7 @@ const bytes = (...values: number[]) => new Uint8Array(values).buffer;
 
 // test/protocol_test.cpp checks that the backend produces these same bytes.
 const REGION_INFO = [
-  1, 1, 16, 0, 240, 0, 240, 0, 60, 0, 0, 0,
+  1, 2, 16, 0, 240, 0, 240, 0, 60, 0, 33, 0,
   0, 0, 0xa0, 0x40, 0, 0, 0xa0, 0x40, 0, 0, 0x20, 0x40,
   0x84, 3, 0, 0,
 ];
@@ -17,6 +17,7 @@ describe("decodeMessage", () => {
       kind: "regionInfo",
       chunkEdge: 16,
       size: [240, 240, 60],
+      startingLevel: 33,
       voxelSize: [5, 5, 2.5],
       chunkCount: 900,
     });
@@ -32,7 +33,7 @@ describe("decodeMessage", () => {
   });
 
   it("rejects a different protocol version", () => {
-    expect(() => decodeMessage(bytes(1, 2, ...REGION_INFO.slice(2)))).toThrow("protocol version 2");
+    expect(() => decodeMessage(bytes(1, 1, ...REGION_INFO.slice(2)))).toThrow("protocol version 1");
   });
 
   it("rejects malformed messages", () => {

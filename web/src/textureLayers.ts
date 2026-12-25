@@ -5,6 +5,11 @@ export const TextureLayer = {
   GRASS_TOP: 2,
   GRASS_SIDE: 3,
   WATER: 4,
+  CAVE_ROCK: 5,
+  BRICK: 6,
+  FLAGSTONE: 7,
+  /** Rock or wall sliced by the level cut. */
+  CUT: 8,
 } as const;
 
 export const TEXTURE_EDGE = 16;
@@ -15,6 +20,12 @@ const STONE: Color = [128, 128, 130];
 const DIRT: Color = [134, 96, 67];
 const GRASS: Color = [98, 156, 62];
 const WATER: Color = [52, 104, 196];
+const CAVE_ROCK: Color = [104, 92, 84];
+const BRICK: Color = [142, 134, 126];
+const BRICK_MORTAR: Color = [92, 86, 80];
+const FLAGSTONE: Color = [156, 150, 138];
+const FLAGSTONE_GAP: Color = [112, 106, 98];
+const CUT: Color = [44, 42, 48];
 
 /** Repeatable value in [0, 1) for a pixel. */
 function pixelNoise(x: number, y: number, layer: number): number {
@@ -39,8 +50,23 @@ function colorAt(x: number, y: number, layer: number): { color: Color; contrast:
         ? { color: GRASS, contrast: 0.24 }
         : { color: DIRT, contrast: 0.28 };
     }
-    default:
+    case TextureLayer.WATER:
       return { color: WATER, contrast: 0.08 };
+    case TextureLayer.CAVE_ROCK:
+      return { color: CAVE_ROCK, contrast: 0.3 };
+    case TextureLayer.BRICK: {
+      // Rows of bricks 4 pixels tall and 8 wide, with every other row shifted by half a brick.
+      const shift = Math.floor(y / 4) % 2 === 0 ? 0 : 4;
+      const isMortar = y % 4 === 0 || (x + shift) % 8 === 0;
+      return { color: isMortar ? BRICK_MORTAR : BRICK, contrast: 0.16 };
+    }
+    case TextureLayer.FLAGSTONE:
+      // One slab per 5 ft square, which also shows the movement grid.
+      return { color: x === 0 || y === 0 ? FLAGSTONE_GAP : FLAGSTONE, contrast: 0.14 };
+    case TextureLayer.CUT:
+      return { color: CUT, contrast: 0.1 };
+    default:
+      throw new Error(`Unknown texture layer ${layer}`);
   }
 }
 

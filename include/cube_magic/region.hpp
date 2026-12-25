@@ -13,6 +13,9 @@ enum class VoxelType : std::uint16_t {
     DIRT = 2,
     GRASS = 3,
     WATER = 4,
+    CAVE_ROCK = 5,
+    BRICK = 6,
+    FLAGSTONE = 7,
 };
 
 /// A size or position measured in voxels (or in chunks, where noted).

@@ -1,8 +1,9 @@
 import { FrameStats } from "./frameStats";
 import { readKeyboard } from "./keyboardCamera";
+import { levelChangeFor, LevelSelector } from "./levelSelector";
 import { AutoQuality, HIGHEST_QUALITY, readQualityMode } from "./quality";
 import { RegionView } from "./regionView";
-import type { WorkerMessage } from "./workerMessages";
+import type { WorkerMessage, WorkerRequest } from "./workerMessages";
 
 const STATS_PERIOD_MS = 500;
 const MAX_FRAME_SECONDS = 0.1;
@@ -46,12 +47,26 @@ function loadRegion(view: RegionView): void {
   const socket = new WebSocket(`${scheme}://${location.host}/ws`);
   socket.binaryType = "arraybuffer";
 
+  const post = (request: WorkerRequest) =>
+    worker.postMessage(request, request instanceof ArrayBuffer ? [request] : []);
+  let startingLevel = 0;
+  let levelCount = 0;
+  let levelSelector: LevelSelector | undefined;
+  window.addEventListener("keydown", (event) => {
+    const change = levelChangeFor(event.code);
+    // Leave browser shortcuts such as Ctrl+R and Ctrl+F alone.
+    if (change !== 0 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      levelSelector?.move(change);
+    }
+  });
+
   const fail = (message: string) => {
     setState("error", message);
     socket.close();
   };
 
-  socket.onmessage = (event: MessageEvent<ArrayBuffer>) => worker.postMessage(event.data, [event.data]);
+  socket.onmessage = (event: MessageEvent<ArrayBuffer>) => post(event.data);
   socket.onclose = () => setState("error", "Connection to the host was lost. Reload the page to reconnect.");
 
   worker.onerror = (event) => fail(`Could not load the region: ${event.message}`);
@@ -59,6 +74,8 @@ function loadRegion(view: RegionView): void {
     const message = event.data;
     switch (message.kind) {
       case "regionInfo":
+        startingLevel = message.info.startingLevel;
+        levelCount = message.info.size[2];
         view.showRegion(message.info);
         break;
       case "progress":
@@ -68,6 +85,11 @@ function loadRegion(view: RegionView): void {
         view.addBlock(message.meshes);
         break;
       case "complete":
+        levelSelector = new LevelSelector(levelCount, startingLevel, (level) => post({ kind: "cut", level }));
+        break;
+      case "cutMeshes":
+        view.showLevel(message.meshes);
+        levelSelector?.onShown();
         setState("ready", "");
         break;
       case "error":
@@ -114,6 +136,7 @@ async function start(): Promise<void> {
         `${triangles.toLocaleString("en")} triangles, ${drawCalls} draws`,
         `${view.backendName}, ${view.renderer.domElement.width} x ${view.renderer.domElement.height}`,
         `Quality ${autoQuality === null ? "high" : "auto"}: edge smoothing ${smoothEdges ? "on" : "off"}, ${resolutionScale * 100}% resolution`,
+        `Level ${view.shownLevel + 1}`,
         `Looking at ${view.target.x.toFixed(0)}, ${view.target.y.toFixed(0)} ft`,
       ].join("\n");
     }
