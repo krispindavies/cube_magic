@@ -1,0 +1,113 @@
+import { FrameStats } from "./frameStats";
+import { readKeyboard } from "./keyboardCamera";
+import { RegionView } from "./regionView";
+import type { WorkerMessage } from "./workerMessages";
+
+const STATS_PERIOD_MS = 500;
+const MAX_FRAME_SECONDS = 0.1;
+
+function findElement<T extends HTMLElement>(id: string): T {
+  const element = document.getElementById(id);
+  if (element === null) {
+    throw new Error(`Missing element #${id}`);
+  }
+  return element as T;
+}
+
+const statusElement = findElement("status");
+const statsElement = findElement("stats");
+
+function setState(state: "loading" | "ready" | "error", message: string): void {
+  // Keep showing the first error, since later ones are usually caused by it.
+  if (document.body.dataset.state === "error") {
+    return;
+  }
+  document.body.dataset.state = state;
+  statusElement.textContent = message;
+}
+
+function trackHeldKeys(): ReadonlySet<string> {
+  const heldCodes = new Set<string>();
+  window.addEventListener("keydown", (event) => {
+    if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+      heldCodes.add(event.code);
+    }
+  });
+  window.addEventListener("keyup", (event) => heldCodes.delete(event.code));
+  // Key releases are not reported while another window has focus.
+  window.addEventListener("blur", () => heldCodes.clear());
+  return heldCodes;
+}
+
+function loadRegion(view: RegionView): void {
+  const worker = new Worker(new URL("./regionWorker.ts", import.meta.url), { type: "module" });
+  const scheme = location.protocol === "https:" ? "wss" : "ws";
+  const socket = new WebSocket(`${scheme}://${location.host}/ws`);
+  socket.binaryType = "arraybuffer";
+
+  const fail = (message: string) => {
+    setState("error", message);
+    socket.close();
+  };
+
+  socket.onmessage = (event: MessageEvent<ArrayBuffer>) => worker.postMessage(event.data, [event.data]);
+  socket.onclose = () => setState("error", "Connection to the host was lost. Reload the page to reconnect.");
+
+  worker.onerror = (event) => fail(`Could not load the region: ${event.message}`);
+  worker.onmessage = (event: MessageEvent<WorkerMessage>) => {
+    const message = event.data;
+    switch (message.kind) {
+      case "regionInfo":
+        view.showRegion(message.info);
+        break;
+      case "progress":
+        setState("loading", `Loading region… ${Math.floor((100 * message.received) / message.total)}%`);
+        break;
+      case "chunkMeshes":
+        view.addChunk(message.meshes);
+        break;
+      case "complete":
+        setState("ready", "");
+        break;
+      case "error":
+        fail(`Could not load the region: ${message.message}`);
+        break;
+    }
+  };
+}
+
+async function start(): Promise<void> {
+  // Add ?renderer=webgl to the address to compare against WebGPU.
+  const forceWebGL = new URLSearchParams(location.search).get("renderer") === "webgl";
+  const view = new RegionView(findElement<HTMLCanvasElement>("view"), forceWebGL, () =>
+    setState("error", "The browser stopped the 3D view. Reload the page, or add ?renderer=webgl to the address."),
+  );
+  await view.initialize();
+  window.addEventListener("resize", () => view.resize());
+
+  const heldCodes = trackHeldKeys();
+  const frameStats = new FrameStats(STATS_PERIOD_MS);
+  let previousTime: number | undefined;
+  await view.renderer.setAnimationLoop((time: number) => {
+    const frameMs = previousTime === undefined ? 0 : time - previousTime;
+    previousTime = time;
+    view.render(readKeyboard(heldCodes), Math.min(frameMs / 1000, MAX_FRAME_SECONDS));
+
+    const summary = frameStats.add(frameMs);
+    if (summary !== null) {
+      const { drawCalls, triangles } = view.renderer.info.render;
+      statsElement.textContent = [
+        `${summary.framesPerSecond.toFixed(0)} fps (worst frame ${summary.worstFrameMs.toFixed(1)} ms)`,
+        `${triangles.toLocaleString("en")} triangles, ${drawCalls} draws`,
+        `${view.backendName}, ${view.renderer.domElement.width} x ${view.renderer.domElement.height}`,
+        `Looking at ${view.target.x.toFixed(0)}, ${view.target.y.toFixed(0)} ft`,
+      ].join("\n");
+    }
+  });
+  loadRegion(view);
+}
+
+start().catch((error: unknown) => {
+  console.error(error);
+  setState("error", `Could not start the 3D view: ${error instanceof Error ? error.message : String(error)}`);
+});

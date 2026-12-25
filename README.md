@@ -8,13 +8,62 @@ Cube Magic does not implement the rules of any specific game. It focuses on the 
 
 ## Status
 
-Early design. There is no code to build or run yet.
+Milestone 1: the backend generates a full-size region (1200 ft x 1200 ft x 150 ft) and the web client lets you pan around it. There are no characters, actions, or logins yet.
 
 See [DESIGN.md](DESIGN.md) for the architecture and open questions.
+
+## Build and Run
+
+These steps are for Ubuntu 24.04 or newer. The web client also needs [Node.js](https://nodejs.org) 22.12 or newer, which is more recent than Ubuntu 24.04's own package.
+
+```sh
+sudo apt install build-essential cmake libboost-dev libgtest-dev
+
+# Web client
+cd web
+npm ci
+npm run build
+cd ..
+
+# Backend
+cmake -B build
+cmake --build build --parallel
+./build/cube_magic_server
+```
+
+Then open <http://localhost:8080>. Press Ctrl+C to stop the backend, and run it with `--help` to see its options.
+
+By default only the same computer can connect. There are no logins or encryption yet, so do not expose the backend to the internet.
+
+### Controls
+
+| Input | Action |
+| --- | --- |
+| Left drag, WASD, or arrow keys | Pan |
+| Right drag, Q, or E | Rotate |
+| Mouse wheel | Zoom |
+
+The top left corner shows the frame rate and whether WebGPU or WebGL 2 is in use. Open <http://localhost:8080/?renderer=webgl> to force WebGL 2.
+
+## Tests
+
+```sh
+ctest --test-dir build
+
+cd web
+npm test
+npx playwright install --with-deps chromium-headless-shell  # Once, before the first browser test
+npm run test:e2e                                            # Needs the backend and web client built
+```
+
+For web client development, run the backend and then `npm run dev` in `web`. The page updates as you edit.
 
 ## Repository Layout
 
 | Path | Contents |
 | --- | --- |
-| `README.md` | Project overview |
+| `include/cube_magic`, `src` | C++ backend |
+| `test` | Backend tests |
+| `web/src` | Web client |
+| `web/test`, `web/e2e` | Web client unit tests and browser tests |
 | `DESIGN.md` | Architecture, responsibilities, and open design questions |

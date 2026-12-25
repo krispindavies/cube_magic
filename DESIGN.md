@@ -54,7 +54,7 @@ Used by the game master and every player. It is responsible for:
 
 Clients send user actions to the backend and present the resulting state.
 
-It is written in TypeScript with Three.js, using WebGPU where available and falling back to WebGL 2. It should run in any modern browser on reasonable hardware.
+It is written in TypeScript with Three.js, using WebGPU where available and falling back to WebGL 2. It should run in any modern browser on reasonable hardware. The performance target is 60 frames per second at 1080p on an integrated AMD GPU.
 
 To keep large regions smooth, terrain is split into chunks, only exposed voxel faces are drawn, and chunks outside the camera's view are skipped. Repeated objects such as trees are drawn with instancing.
 
@@ -193,17 +193,16 @@ These are suggestions and have not been agreed.
 ### Networking
 
 - How do clients authenticate, and how is the game master role assigned?
-- Which message format should be used?
+- Which message format should gameplay messages use? Region data uses the binary format described in `include/cube_magic/protocol.hpp`.
 - What happens when a client disconnects and reconnects?
 
 ### Web Client
 
-- What hardware and frame rate should define acceptable performance?
 - Are phones and tablets supported?
 
 ### Backend
 
-- Which build system, compilers, and host operating systems should be supported?
+- Which host operating systems should be supported besides Ubuntu?
 - How are games saved and loaded?
 - Can one backend run several games at once?
 

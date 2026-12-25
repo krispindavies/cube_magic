@@ -1,0 +1,163 @@
+import * as THREE from "three/webgpu";
+import { attribute, texture, uv } from "three/tsl";
+import { MapControls } from "three/addons/controls/MapControls.js";
+
+import { panOffset, type KeyboardInput } from "./keyboardCamera";
+import type { ChunkMeshes, MeshData } from "./mesher";
+import type { RegionInfo } from "./protocol";
+import { generateTexturePixels, TEXTURE_EDGE, TextureLayer } from "./textureLayers";
+
+const SKY_COLOR = 0x9cc7e8;
+const TURN_RADIANS_PER_SECOND = 1.6;
+const MAX_PIXEL_RATIO = 2;
+const UP = new THREE.Vector3(0, 0, 1);
+
+/** The 3D view of a region. One unit is one foot, and Z is up. */
+export class RegionView {
+  readonly renderer: THREE.WebGPURenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.PerspectiveCamera(50, 1, 2, 6000);
+  private readonly controls: MapControls;
+  private readonly bounds = new THREE.Box3();
+  private readonly solidMaterial: THREE.MeshLambertNodeMaterial;
+  private readonly waterMaterial: THREE.MeshLambertNodeMaterial;
+
+  /** Calls onGraphicsLost if the browser takes the GPU away, after which nothing can be drawn. */
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    forceWebGL: boolean,
+    private readonly onGraphicsLost: () => void,
+  ) {
+    this.renderer = new THREE.WebGPURenderer({ canvas, antialias: true, forceWebGL });
+    this.scene.background = new THREE.Color(SKY_COLOR);
+
+    const sun = new THREE.DirectionalLight(0xfff4e0, 2.6);
+    sun.position.set(0.45, -0.7, 1);
+    const sky = new THREE.HemisphereLight(0xdcecff, 0x8a7a68, 1.5);
+    // Hemisphere lights point along their position, which defaults to Y.
+    sky.position.copy(UP);
+    this.scene.add(sun, sky);
+
+    const terrainTexture = createTerrainTexture();
+    this.solidMaterial = createTerrainMaterial(terrainTexture);
+    this.waterMaterial = createTerrainMaterial(terrainTexture);
+    this.waterMaterial.transparent = true;
+    this.waterMaterial.opacity = 0.72;
+    this.waterMaterial.depthWrite = false;
+
+    // The controls read the up direction when they are created.
+    this.camera.up.copy(UP);
+    this.controls = new MapControls(this.camera, canvas);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.12;
+    this.controls.zoomToCursor = true;
+    this.controls.minDistance = 40;
+    this.controls.maxDistance = 2500;
+    this.controls.maxPolarAngle = THREE.MathUtils.degToRad(82);
+  }
+
+  get backendName(): string {
+    return "isWebGPUBackend" in this.renderer.backend ? "WebGPU" : "WebGL 2";
+  }
+
+  get target(): THREE.Vector3 {
+    return this.controls.target;
+  }
+
+  async initialize(): Promise<void> {
+    await this.renderer.init();
+    const handleLoss = () => {
+      void this.renderer.setAnimationLoop(null);
+      this.onGraphicsLost();
+    };
+    this.renderer.onDeviceLost = handleLoss;
+    // Three.js does not report losses marked "destroyed", but we never destroy the device.
+    const { device } = this.renderer.backend as { device?: { lost: Promise<unknown> } };
+    void device?.lost.then(handleLoss);
+    this.resize();
+  }
+
+  resize(): void {
+    const width = Math.max(1, this.canvas.clientWidth);
+    const height = Math.max(1, this.canvas.clientHeight);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
+    this.renderer.setSize(width, height, false);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+  }
+
+  showRegion(info: RegionInfo): void {
+    const size = new THREE.Vector3(...info.size).multiply(new THREE.Vector3(...info.voxelSize));
+    this.bounds.set(new THREE.Vector3(), size);
+    this.controls.target.set(size.x / 2, size.y / 2, size.z * 0.4);
+    this.camera.position.copy(this.controls.target).add(new THREE.Vector3(0, -size.y * 0.42, size.y * 0.3));
+    this.controls.update();
+  }
+
+  addChunk(meshes: ChunkMeshes): void {
+    if (meshes.solid !== null) {
+      this.scene.add(createMesh(meshes.solid, this.solidMaterial));
+    }
+    if (meshes.water !== null) {
+      this.scene.add(createMesh(meshes.water, this.waterMaterial));
+    }
+  }
+
+  render(input: KeyboardInput, seconds: number): void {
+    this.applyKeyboard(input, seconds);
+    this.controls.update(seconds);
+    this.keepTargetInBounds();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private applyKeyboard(input: KeyboardInput, seconds: number): void {
+    const { target } = this.controls;
+    const toCamera = this.camera.position.clone().sub(target);
+    const [panX, panY] = panOffset(input, -toCamera.x, -toCamera.y, toCamera.length(), seconds);
+    target.x += panX;
+    target.y += panY;
+    toCamera.applyAxisAngle(UP, -input.turn * TURN_RADIANS_PER_SECOND * seconds);
+    this.camera.position.copy(target).add(toCamera);
+  }
+
+  private keepTargetInBounds(): void {
+    if (this.bounds.isEmpty()) {
+      return;
+    }
+    const clamped = this.controls.target.clone().clamp(this.bounds.min, this.bounds.max);
+    this.camera.position.add(clamped).sub(this.controls.target);
+    this.controls.target.copy(clamped);
+  }
+}
+
+function createTerrainTexture(): THREE.DataArrayTexture {
+  const layerCount = Object.keys(TextureLayer).length;
+  const result = new THREE.DataArrayTexture(generateTexturePixels(), TEXTURE_EDGE, TEXTURE_EDGE, layerCount);
+  result.colorSpace = THREE.SRGBColorSpace;
+  // Sharp pixels up close, smooth without shimmering far away.
+  result.magFilter = THREE.NearestFilter;
+  result.minFilter = THREE.LinearMipmapLinearFilter;
+  result.generateMipmaps = true;
+  result.needsUpdate = true;
+  return result;
+}
+
+function createTerrainMaterial(terrainTexture: THREE.DataArrayTexture): THREE.MeshLambertNodeMaterial {
+  const material = new THREE.MeshLambertNodeMaterial();
+  material.colorNode = texture(terrainTexture, uv()).depth(attribute<"float">("layer", "float").round().toInt()).rgb;
+  return material;
+}
+
+function createMesh(data: MeshData, material: THREE.Material): THREE.Mesh {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(data.positions, 3));
+  geometry.setAttribute("normal", new THREE.BufferAttribute(data.normals, 3));
+  geometry.setAttribute("uv", new THREE.BufferAttribute(data.uvs, 2));
+  geometry.setAttribute("layer", new THREE.BufferAttribute(data.layers, 1));
+  geometry.setIndex(new THREE.BufferAttribute(data.indices, 1));
+  // Three.js uses the bounding sphere to skip chunks outside the camera's view.
+  geometry.computeBoundingSphere();
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.matrixAutoUpdate = false;
+  return mesh;
+}
