@@ -30,8 +30,6 @@ export interface CutMeshes {
   /** Tops of rock and walls that continue above the cut. */
   readonly solidTops: MeshData | null;
   readonly waterTops: MeshData | null;
-  /** The levels just above the cut, nearest first, to be drawn translucent. */
-  readonly ghosts: readonly (MeshData | null)[];
 }
 
 interface Side {
@@ -282,51 +280,20 @@ export function buildBlockMeshes(volume: VoxelVolume, area: Area): BlockMeshes {
 }
 
 /** Builds the meshes that complete the region's block meshes when it is cut off above a level. */
-export function buildCutMeshes(volume: VoxelVolume, level: number, ghostCount: number): CutMeshes {
+export function buildCutMeshes(volume: VoxelVolume, level: number): CutMeshes {
   const { size, voxelSize } = volume.info;
   const area: Area = { startX: 0, startY: 0, endX: size[0], endY: size[1] };
-  const isCovered = (x: number, y: number, z: number, type: number) => !isFaceVisible(type, volume.at(x, y, z + 1));
 
   const solidTops = new MeshBuilder(voxelSize);
   const waterTops = new MeshBuilder(voxelSize);
   const readCutTop = (x: number, y: number) => {
     const type = volume.at(x, y, level);
-    if (type === VoxelType.AIR || !isCovered(x, y, level, type)) {
+    if (type === VoxelType.AIR || isFaceVisible(type, volume.at(x, y, level + 1))) {
       return NO_FACE;
     }
     return type === VoxelType.WATER ? TextureLayer.WATER : TextureLayer.CUT;
   };
   addTops(area, level, readCutTop, (layer) => (layer === TextureLayer.WATER ? waterTops : solidTops));
 
-  const isSolid = (type: number) => type !== VoxelType.AIR && type !== VoxelType.WATER;
-  const isSolidUpTo = (x: number, y: number, top: number) => {
-    for (let z = level; z <= top; z++) {
-      if (!isSolid(volume.at(x, y, z))) {
-        return false;
-      }
-    }
-    return true;
-  };
-
-  const ghosts: (MeshData | null)[] = [];
-  for (let z = level + 1; z <= level + ghostCount; z++) {
-    const ghost = new MeshBuilder(voxelSize);
-    if (z < size[2]) {
-      const readTop = (x: number, y: number) => {
-        const type = volume.at(x, y, z);
-        if (type === VoxelType.AIR) {
-          return NO_FACE;
-        }
-        if (type === VoxelType.WATER || !isCovered(x, y, z, type)) {
-          return textureLayerFor(type, true);
-        }
-        // Over solid rock this would be dark on dark: invisible, but slow because it covers so much.
-        return isSolidUpTo(x, y, z) ? NO_FACE : TextureLayer.CUT;
-      };
-      addTops(area, z, readTop, () => ghost);
-      addVisibleSides(volume, area, z, () => ghost);
-    }
-    ghosts.push(ghost.build());
-  }
-  return { level, solidTops: solidTops.build(), waterTops: waterTops.build(), ghosts };
+  return { level, solidTops: solidTops.build(), waterTops: waterTops.build() };
 }

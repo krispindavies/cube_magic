@@ -13,9 +13,6 @@ const PROGRESS_INTERVAL = 50;
  */
 const BLOCK_EDGE = 40;
 
-/** Number of translucent levels above the cut. */
-const GHOST_COUNT = 2;
-
 let volume: VoxelVolume | undefined;
 
 function send(message: WorkerMessage, transfer: Transferable[] = []): void {
@@ -49,9 +46,8 @@ function sendCutMeshes(level: number): void {
   if (volume === undefined || !volume.isComplete) {
     throw new Error("Asked to show a level before the region was loaded");
   }
-  const meshes = buildCutMeshes(volume, level, GHOST_COUNT);
-  const parts = [meshes.solidTops, meshes.waterTops, ...meshes.ghosts];
-  send({ kind: "cutMeshes", meshes }, parts.flatMap(buffersOf));
+  const meshes = buildCutMeshes(volume, level);
+  send({ kind: "cutMeshes", meshes }, [...buffersOf(meshes.solidTops), ...buffersOf(meshes.waterTops)]);
 }
 
 function handleBackendMessage(buffer: ArrayBuffer): void {

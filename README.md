@@ -45,7 +45,7 @@ By default only the same computer can connect. There are no logins or encryption
 | R or Page Up | Show one level higher |
 | F or Page Down | Show one level lower |
 
-A level is one layer of voxels, 2.5 ft tall. The two levels above the chosen one are translucent, and higher ones are hidden.
+A level is one layer of voxels, 2.5 ft tall. Everything above the chosen level is hidden.
 
 ### Test Maps
 

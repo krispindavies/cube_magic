@@ -11,8 +11,6 @@ import { generateTexturePixels, TEXTURE_EDGE, TextureLayer } from "./textureLaye
 const SKY_COLOR = 0x9cc7e8;
 /** Shown around the region while its top levels are hidden. */
 const CUTAWAY_COLOR = 0x1b1a20;
-/** Opacity of the levels just above the shown ones, nearest first. */
-const GHOST_OPACITIES = [0.25, 0.1] as const;
 const WATER_OPACITY = 0.72;
 /** Fraction of the way the view moves toward a newly shown level in one second. */
 const LEVEL_FOLLOW_RATE = 0.9999;
@@ -47,7 +45,6 @@ export class RegionView {
   private readonly bounds = new THREE.Box3();
   private readonly solidMaterial: THREE.MeshLambertNodeMaterial;
   private readonly waterMaterial: THREE.MeshLambertNodeMaterial;
-  private readonly ghostMaterials: readonly THREE.MeshLambertNodeMaterial[];
   private readonly blocks: LeveledMesh[] = [];
   private cutMeshes: THREE.Mesh[] = [];
   private info: RegionInfo | null = null;
@@ -81,7 +78,6 @@ export class RegionView {
     const terrainTexture = createTerrainTexture();
     this.solidMaterial = createTerrainMaterial(terrainTexture);
     this.waterMaterial = createTranslucentMaterial(terrainTexture, WATER_OPACITY);
-    this.ghostMaterials = GHOST_OPACITIES.map((opacity) => createTranslucentMaterial(terrainTexture, opacity));
 
     // The controls read the up direction when they are created.
     this.camera.up.copy(UP);
@@ -151,7 +147,7 @@ export class RegionView {
     this.addLeveledMesh(meshes.water, this.waterMaterial);
   }
 
-  /** Hides everything above a level, except for the translucent levels just above it. */
+  /** Hides everything above a level. */
   showLevel(meshes: CutMeshes): void {
     this.level = meshes.level;
     for (const block of this.blocks) {
@@ -163,10 +159,8 @@ export class RegionView {
       mesh.geometry.dispose();
     }
     this.cutMeshes = [];
-    this.addCutMesh(meshes.solidTops, this.solidMaterial, 0);
-    this.addCutMesh(meshes.waterTops, this.waterMaterial, 0);
-    // Draw translucent levels from the bottom up, after the water below them.
-    meshes.ghosts.forEach((ghost, index) => this.addCutMesh(ghost, this.ghostMaterials[index]!, index + 1));
+    this.addCutMesh(meshes.solidTops, this.solidMaterial);
+    this.addCutMesh(meshes.waterTops, this.waterMaterial);
 
     this.targetHeight = this.heightFor(this.level);
     this.setBackground(this.isCut(this.level) ? CUTAWAY_COLOR : SKY_COLOR);
@@ -201,12 +195,11 @@ export class RegionView {
     this.scene.add(block.mesh);
   }
 
-  private addCutMesh(data: MeshData | null, material: THREE.Material | undefined, renderOrder: number): void {
-    if (data === null || material === undefined) {
+  private addCutMesh(data: MeshData | null, material: THREE.Material): void {
+    if (data === null) {
       return;
     }
     const mesh = createMesh(data, material);
-    mesh.renderOrder = renderOrder;
     this.cutMeshes.push(mesh);
     this.scene.add(mesh);
   }

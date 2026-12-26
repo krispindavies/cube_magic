@@ -123,34 +123,19 @@ describe("buildCutMeshes", () => {
   );
 
   it("caps what continues above the cut", () => {
-    const { solidTops } = buildCutMeshes(pillar, 1, 2);
+    const { solidTops } = buildCutMeshes(pillar, 1);
     expect(quadCount(solidTops)).toBe(1);
     expect(textureLayers(solidTops)).toEqual(new Set([TextureLayer.CUT]));
     expect(axisRange(solidTops!, 2)).toEqual([5, 5]);
   });
 
-  it("builds the levels just above the cut, nearest first", () => {
-    const { ghosts } = buildCutMeshes(pillar, 1, 2);
-    expect(ghosts.map((ghost) => axisRange(ghost!, 2))).toEqual([[5, 7.5], [7.5, 10]]);
-    // The nearer one has no top, because the pillar is solid from the cut upward.
-    expect(ghosts.map(quadCount)).toEqual([4, 5]);
-  });
-
-  it("draws the tops of overhangs, but not of solid rock", () => {
-    const overhang = makeVolume([4, 4, 4], [[[1, 1, 2], VoxelType.BRICK], [[1, 1, 3], VoxelType.BRICK]]);
-    const [near, far] = buildCutMeshes(overhang, 1, 2).ghosts;
-    expect(quadCount(near!)).toBe(5);
-    expect(textureLayers(near!)).toEqual(new Set([TextureLayer.CUT, TextureLayer.BRICK]));
-    expect(quadCount(far!)).toBe(5);
-  });
-
   it("adds nothing at the top of the region", () => {
-    expect(buildCutMeshes(pillar, 3, 2)).toEqual({ level: 3, solidTops: null, waterTops: null, ghosts: [null, null] });
+    expect(buildCutMeshes(pillar, 3)).toEqual({ level: 3, solidTops: null, waterTops: null });
   });
 
   it("keeps cut water separate from cut rock", () => {
     const volume = makeVolume([4, 4, 4], [[[1, 1, 0], VoxelType.WATER], [[1, 1, 1], VoxelType.WATER]]);
-    const { solidTops, waterTops } = buildCutMeshes(volume, 0, 2);
+    const { solidTops, waterTops } = buildCutMeshes(volume, 0);
     expect(solidTops).toBeNull();
     expect(quadCount(waterTops)).toBe(1);
   });

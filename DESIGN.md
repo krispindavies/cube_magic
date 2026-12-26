@@ -114,8 +114,6 @@ A level is one layer of voxels. The user chooses the highest level to show, so t
 | Level | Appearance |
 | --- | --- |
 | Chosen level and below | Opaque, with a dark top where rock or walls are cut |
-| One above | 25% opacity |
-| Two above | 10% opacity |
 | Higher | Hidden |
 
 R and Page Up raise the chosen level. F and Page Down lower it.
