@@ -174,16 +174,18 @@ A player builds a queue of intended actions for a character. Queued actions are 
 
 | Action | Input | Depiction |
 | --- | --- | --- |
-| Select | Left click a character | To be decided |
+| Select | Left click a character or its thumbnail | White ring around the base |
 | Move | Right click a tile, then "move" | Translucent grey line from the start to the new position, with a translucent arrow at the destination |
 | Attack | Right click a tile, then "attack" | Translucent red line from the character's planned position to the attacked tile |
 | Cast sphere | Right click the center tile, then "cast" and "sphere", then left click a second tile to set the radius | Translucent blue sphere around the center tile |
 | Undo | Right click, then "undo" | Removes the most recent action from the queue |
 | Execute | Right click, then "execute" | Executes the entire queue: moves the character to the destination of the last move and clears all queued actions |
 
+Each marker shows its distance in feet, measured in a straight line between the centers of the two ends. Moves are not checked against walls or movement limits.
+
 Players can queue and execute actions at any time. Social convention, not the software, controls who acts when.
 
-The game master's undo steps back through a character's actions one at a time, including executions. Undoing an execution returns the character to its earlier position and restores its queue. Further undos then remove the restored actions one by one.
+The game master's undo steps back through a character's actions one at a time, including executions. Undoing an execution returns the character to its earlier position and restores its queue. Further undos then remove the restored actions one by one. The last 100 executions of each character can be undone, until it is removed from the map.
 
 The game master can queue and execute actions for every character. Each player can do so only for characters they own, and the backend enforces this.
 
@@ -245,7 +247,6 @@ These are suggestions and have not been agreed.
 
 ### Gameplay
 
-- How far back can the game master undo?
 - Which spell area shapes are needed besides spheres (e.g. cone, line, cube)?
 - Are characters locked to the grid, and how is diagonal and vertical distance measured?
 
