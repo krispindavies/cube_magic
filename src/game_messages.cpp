@@ -23,6 +23,16 @@ constexpr std::array<std::pair<CharacterSize, std::string_view>, 5> SIZE_NAMES{{
     {CharacterSize::GARGANTUAN, "gargantuan"},
 }};
 
+constexpr std::array<std::pair<ActionType, std::string_view>, 3> ACTION_NAMES{{
+    {ActionType::MOVE, "move"},
+    {ActionType::ATTACK, "attack"},
+    {ActionType::CAST_SPHERE, "castSphere"},
+}};
+
+std::string_view nameOf(const ActionType type) {
+    return std::ranges::find(ACTION_NAMES, type, &decltype(ACTION_NAMES)::value_type::first)->second;
+}
+
 std::string_view nameOf(const CharacterSize size) {
     return std::ranges::find(SIZE_NAMES, size, &decltype(SIZE_NAMES)::value_type::first)->second;
 }
@@ -84,12 +94,25 @@ Role readRole(const json::object& message) {
     return role == nameOf(Role::GAME_MASTER) ? Role::GAME_MASTER : Role::PLAYER;
 }
 
-GridVector readPosition(const json::object& message) {
-    const json::array* const values = readField(message, "position").if_array();
+GridVector readPosition(const json::object& message, const std::string_view name) {
+    const json::array* const values = readField(message, name).if_array();
     if (values == nullptr || values->size() != 3) {
         throw InvalidMessage{};
     }
     return {readCount((*values)[0]), readCount((*values)[1]), readCount((*values)[2])};
+}
+
+Action readAction(const json::object& message) {
+    const auto* const found =
+        std::ranges::find(ACTION_NAMES, readString(message, "action"), &decltype(ACTION_NAMES)::value_type::second);
+    if (found == ACTION_NAMES.end()) {
+        throw InvalidMessage{};
+    }
+    Action action{.type_ = found->first, .target_ = readPosition(message, "target"), .edge_ = {}};
+    if (action.type_ == ActionType::CAST_SPHERE) {
+        action.edge_ = readPosition(message, "edge");
+    }
+    return action;
 }
 
 Result handleJoin(Game& game, std::optional<UserId>& user, const json::object& message) {
@@ -125,7 +148,16 @@ Result handleGameMessage(Game& game, const UserId user, const std::string_view t
         return game.updateCharacter(user, character, readString(message, "name"), readSize(message));
     }
     if (type == "placeCharacter") {
-        return game.placeCharacter(user, character, readPosition(message));
+        return game.placeCharacter(user, character, readPosition(message, "position"));
+    }
+    if (type == "queueAction") {
+        return game.queueAction(user, character, readAction(message));
+    }
+    if (type == "execute") {
+        return game.execute(user, character);
+    }
+    if (type == "undo") {
+        return game.undo(user, character);
     }
     if (type == "removeCharacter") {
         return game.removeCharacter(user, character);
@@ -144,6 +176,18 @@ json::value encodePosition(const std::optional<GridVector>& position) {
         return nullptr;
     }
     return json::array{position->x_, position->y_, position->z_};
+}
+
+json::array encodeQueue(const std::vector<Action>& queue) {
+    json::array actions;
+    for (const Action& action : queue) {
+        json::object encoded{{"action", nameOf(action.type_)}, {"target", encodePosition(action.target_)}};
+        if (action.type_ == ActionType::CAST_SPHERE) {
+            encoded["edge"] = encodePosition(action.edge_);
+        }
+        actions.push_back(std::move(encoded));
+    }
+    return actions;
 }
 
 /// Describes a character, or returns nothing if the viewer should not know that it exists.
@@ -166,6 +210,10 @@ std::optional<json::object> encodeCharacter(const Game& game, const User& viewer
         {"position", encodePosition(shows_position ? character.position_ : std::nullopt)},
         {"visible", character.is_visible_},
         {"canControl", can_control},
+        // Plans would give away where a hidden character is.
+        {"queue", shows_position ? encodeQueue(character.queue_) : json::array{}},
+        {"canUndo", can_control && (!character.queue_.empty() ||
+                                    (viewer.role_ == Role::GAME_MASTER && !character.history_.empty()))},
     };
 }
 

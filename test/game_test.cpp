@@ -145,6 +145,59 @@ TEST_F(GameTest, GameMasterRevealsCharacters) {
     EXPECT_FALSE(game_.setVisible(master_, aria, false));
 }
 
+TEST_F(GameTest, ExecutingMovesToTheLastQueuedMove) {
+    const CharacterId id = addPlaced(alice_, "Aria", {1, 1, 1});
+    EXPECT_FALSE(game_.execute(alice_, id)) << "Nothing is queued";
+    ASSERT_TRUE(game_.queueAction(alice_, id, {ActionType::MOVE, {2, 2, 1}, {}}));
+    ASSERT_TRUE(game_.queueAction(alice_, id, {ActionType::MOVE, {3, 3, 1}, {}}));
+    ASSERT_TRUE(game_.queueAction(alice_, id, {ActionType::ATTACK, {4, 3, 1}, {}}));
+    EXPECT_EQ(character(id).position_, (GridVector{1, 1, 1})) << "Nothing moves until executed";
+    ASSERT_TRUE(game_.execute(alice_, id));
+    EXPECT_EQ(character(id).position_, (GridVector{3, 3, 1}));
+    EXPECT_TRUE(character(id).queue_.empty());
+}
+
+TEST_F(GameTest, PlayersUndoOnlyQueuedActions) {
+    const CharacterId id = addPlaced(alice_, "Aria", {1, 1, 1});
+    ASSERT_TRUE(game_.queueAction(alice_, id, {ActionType::MOVE, {2, 2, 1}, {}}));
+    ASSERT_TRUE(game_.queueAction(alice_, id, {ActionType::CAST_SPHERE, {5, 5, 1}, {7, 5, 1}}));
+    ASSERT_TRUE(game_.undo(alice_, id));
+    ASSERT_EQ(character(id).queue_.size(), 1U);
+    EXPECT_EQ(character(id).queue_[0].type_, ActionType::MOVE);
+    ASSERT_TRUE(game_.execute(alice_, id));
+    EXPECT_FALSE(game_.undo(alice_, id));
+    EXPECT_EQ(character(id).position_, (GridVector{2, 2, 1}));
+}
+
+TEST_F(GameTest, GameMasterUndoesExecutionsThenTheirActions) {
+    const CharacterId id = addPlaced(alice_, "Aria", {1, 1, 1});
+    ASSERT_TRUE(game_.queueAction(alice_, id, {ActionType::MOVE, {2, 2, 1}, {}}));
+    ASSERT_TRUE(game_.queueAction(alice_, id, {ActionType::ATTACK, {3, 2, 1}, {}}));
+    ASSERT_TRUE(game_.execute(alice_, id));
+    ASSERT_TRUE(game_.undo(master_, id));
+    EXPECT_EQ(character(id).position_, (GridVector{1, 1, 1}));
+    EXPECT_EQ(character(id).queue_.size(), 2U);
+    ASSERT_TRUE(game_.undo(master_, id));
+    ASSERT_TRUE(game_.undo(master_, id));
+    EXPECT_TRUE(character(id).queue_.empty());
+    EXPECT_FALSE(game_.undo(master_, id));
+}
+
+TEST_F(GameTest, RejectsActionsThatMakeNoSense) {
+    const CharacterId id = addPlaced(alice_, "Aria", {1, 1, 1});
+    EXPECT_FALSE(game_.queueAction(bob_, id, {ActionType::MOVE, {2, 2, 1}, {}}));
+    EXPECT_FALSE(game_.queueAction(alice_, id, {ActionType::MOVE, {2, 2, 3}, {}})) << "In the air";
+    EXPECT_FALSE(game_.queueAction(alice_, id, {ActionType::ATTACK, {10, 2, 1}, {}}));
+    EXPECT_FALSE(game_.queueAction(alice_, id, {ActionType::CAST_SPHERE, {2, 2, 1}, {2, 2, 1}}));
+    EXPECT_FALSE(game_.queueAction(alice_, id, {ActionType::CAST_SPHERE, {2, 2, 1}, {2, 20, 1}}));
+    EXPECT_FALSE(game_.execute(bob_, id));
+    EXPECT_FALSE(game_.undo(bob_, id));
+    ASSERT_TRUE(game_.queueAction(master_, id, {ActionType::MOVE, {2, 2, 1}, {}}));
+    ASSERT_TRUE(game_.removeCharacter(alice_, id));
+    EXPECT_TRUE(character(id).queue_.empty());
+    EXPECT_FALSE(game_.queueAction(alice_, id, {ActionType::MOVE, {2, 2, 1}, {}}));
+}
+
 TEST_F(GameTest, AcceptsOnlyRealImages) {
     const CharacterId id = game_.createCharacter(alice_, "Aria", CharacterSize::SMALL).value();
     EXPECT_FALSE(game_.setImage(alice_, id, "<svg onload=alert(1)>"));

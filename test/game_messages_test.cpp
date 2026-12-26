@@ -52,6 +52,31 @@ TEST_F(GameMessagesTest, HidesCharactersUntilRevealed) {
     EXPECT_TRUE(charactersSeenBy(player_)[0].at("position").is_null()) << "But not where it is";
 }
 
+TEST_F(GameMessagesTest, SharesPlansOfVisibleCharactersOnly) {
+    ASSERT_TRUE(send(master_, R"({"type":"createCharacter","name":"Dragon","size":"small"})"));
+    ASSERT_TRUE(send(master_, R"({"type":"placeCharacter","character":1,"position":[1,1,1]})"));
+    ASSERT_TRUE(send(master_, R"({"type":"setVisible","character":1,"visible":true})"));
+    ASSERT_TRUE(send(master_, R"({"type":"queueAction","character":1,"action":"attack","target":[2,1,1]})"));
+    ASSERT_TRUE(send(
+        master_, R"({"type":"queueAction","character":1,"action":"castSphere","target":[2,1,1],"edge":[3,1,1]})"));
+    EXPECT_EQ(charactersSeenBy(player_)[0].at("queue"),
+              json::parse(R"([{"action":"attack","target":[2,1,1]},
+                              {"action":"castSphere","target":[2,1,1],"edge":[3,1,1]}])"));
+    EXPECT_FALSE(charactersSeenBy(player_)[0].at("canUndo").as_bool());
+    EXPECT_TRUE(charactersSeenBy(master_)[0].at("canUndo").as_bool());
+
+    ASSERT_TRUE(send(master_, R"({"type":"setVisible","character":1,"visible":false})"));
+    EXPECT_TRUE(charactersSeenBy(player_)[0].at("queue").as_array().empty());
+    EXPECT_EQ(charactersSeenBy(master_)[0].at("queue").as_array().size(), 2U);
+
+    EXPECT_FALSE(send(player_, R"({"type":"execute","character":1})"));
+    EXPECT_FALSE(send(master_, R"({"type":"queueAction","character":1,"action":"dance","target":[2,1,1]})"));
+    EXPECT_FALSE(send(master_, R"({"type":"queueAction","character":1,"action":"castSphere","target":[2,1,1]})"));
+    ASSERT_TRUE(send(master_, R"({"type":"execute","character":1})"));
+    ASSERT_TRUE(send(master_, R"({"type":"undo","character":1})"));
+    EXPECT_EQ(charactersSeenBy(master_)[0].at("queue").as_array().size(), 2U);
+}
+
 TEST_F(GameMessagesTest, SendsOnlyUsersBeforeJoining) {
     const json::value lobby = json::parse(encodeState(game_, std::nullopt));
     EXPECT_EQ(lobby.at("type"), "lobby");

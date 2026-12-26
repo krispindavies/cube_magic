@@ -165,6 +165,8 @@ std::expected<CharacterId, std::string> Game::createCharacter(const UserId user,
                                 .size_ = size,
                                 .image_ = nullptr,
                                 .position_ = std::nullopt,
+                                .queue_ = {},
+                                .history_ = {},
                                 // The game master chooses when to reveal their characters.
                                 .is_visible_ = owner->role_ == Role::PLAYER,
                                 .was_seen_ = false,
@@ -242,6 +244,8 @@ Result Game::removeCharacter(const UserId user, const CharacterId character) {
             return std::unexpected{"That character is not on the map"};
         }
         changed.position_.reset();
+        changed.queue_.clear();
+        changed.history_.clear();
         const auto place = std::ranges::find(turn_order_, character);
         const auto next = turn_order_.erase(place);
         if (current_turn_ == character) {
@@ -266,6 +270,81 @@ Result Game::setVisible(const UserId user, const CharacterId character, const bo
         }
         changed.is_visible_ = is_visible;
         changed.was_seen_ = changed.was_seen_ || (is_visible && changed.position_.has_value());
+        return {};
+    });
+}
+
+Result Game::queueAction(const UserId user, const CharacterId character, const Action& action) {
+    return changeCharacter(user, character, [&](Character& changed) -> Result {
+        if (!changed.position_) {
+            return std::unexpected{"That character is not on the map"};
+        }
+        if (changed.queue_.size() >= MAX_QUEUED_ACTIONS) {
+            return std::unexpected{"That character already has too many actions planned"};
+        }
+        if (action.type_ == ActionType::MOVE) {
+            if (const Result check = checkPosition(action.target_, changed.size_); !check) {
+                return check;
+            }
+        }
+        if (!region_.contains(action.target_)) {
+            return std::unexpected{"That tile is not on the map"};
+        }
+        if (action.type_ == ActionType::CAST_SPHERE) {
+            if (!region_.contains(action.edge_)) {
+                return std::unexpected{"That tile is not on the map"};
+            }
+            if (action.edge_ == action.target_) {
+                return std::unexpected{"Choose a different tile to set the sphere's radius"};
+            }
+        }
+        changed.queue_.push_back(action);
+        return {};
+    });
+}
+
+Result Game::execute(const UserId user, const CharacterId character) {
+    return changeCharacter(user, character, [&](Character& changed) -> Result {
+        if (!changed.position_ || changed.queue_.empty()) {
+            return std::unexpected{"That character has no planned actions"};
+        }
+        GridVector destination = *changed.position_;
+        for (const Action& action : changed.queue_) {
+            if (action.type_ == ActionType::MOVE) {
+                destination = action.target_;
+            }
+        }
+        // The character may have grown since the move was planned.
+        if (const Result check = checkPosition(destination, changed.size_); !check) {
+            return check;
+        }
+        if (changed.history_.size() >= MAX_UNDOABLE_EXECUTIONS) {
+            changed.history_.erase(changed.history_.begin());
+        }
+        changed.history_.push_back({*changed.position_, std::move(changed.queue_)});
+        changed.queue_.clear();
+        changed.position_ = destination;
+        return {};
+    });
+}
+
+Result Game::undo(const UserId user, const CharacterId character) {
+    const bool is_game_master = requireGameMaster(user).has_value();
+    return changeCharacter(user, character, [&](Character& changed) -> Result {
+        if (!changed.queue_.empty()) {
+            changed.queue_.pop_back();
+            return {};
+        }
+        if (changed.history_.empty() || !is_game_master) {
+            return std::unexpected{"There is nothing to undo"};
+        }
+        Execution& last = changed.history_.back();
+        if (const Result check = checkPosition(last.position_, changed.size_); !check) {
+            return check;
+        }
+        changed.position_ = last.position_;
+        changed.queue_ = std::move(last.queue_);
+        changed.history_.pop_back();
         return {};
     });
 }

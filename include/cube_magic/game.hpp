@@ -52,6 +52,29 @@ struct Image {
     std::string content_;
 };
 
+enum class ActionType {
+    MOVE,
+    ATTACK,
+    CAST_SPHERE,
+};
+
+/// Something a character intends to do.
+struct Action {
+    ActionType type_{ActionType::MOVE};
+    /// The open voxel above the chosen tile. For moves, this is the character's new position.
+    GridVector target_;
+    /// For spheres, a tile that the sphere reaches, which sets its radius.
+    GridVector edge_;
+
+    bool operator==(const Action&) const = default;
+};
+
+/// What a character's state was before its queue was executed.
+struct Execution {
+    GridVector position_;
+    std::vector<Action> queue_;
+};
+
 struct Character {
     CharacterId id_{0};
     std::string name_;
@@ -61,6 +84,10 @@ struct Character {
     /// The corner of the base with the lowest x and y, in the lowest voxel the character fills.
     /// Empty while the character is not on the map.
     std::optional<GridVector> position_;
+    /// Intended actions, oldest first. Empty while the character is not on the map.
+    std::vector<Action> queue_;
+    /// Past executions that can be undone, oldest first.
+    std::vector<Execution> history_;
     /// Whether players can currently see the character on the map.
     bool is_visible_{true};
     /// Whether players have ever seen the character.
@@ -80,6 +107,8 @@ class Game {
 public:
     static constexpr std::size_t COLOR_COUNT = 12;
     static constexpr std::size_t MAX_CHARACTERS = 200;
+    static constexpr std::size_t MAX_QUEUED_ACTIONS = 50;
+    static constexpr std::size_t MAX_UNDOABLE_EXECUTIONS = 100;
     static constexpr std::size_t MAX_NAME_BYTES = 80;
     static constexpr std::size_t MAX_IMAGE_BYTES = 1024 * 1024;
 
@@ -106,6 +135,13 @@ public:
     /// Takes a character off the map and out of the turn order. Its sheet is kept.
     [[nodiscard]] Result removeCharacter(UserId user, CharacterId character);
     [[nodiscard]] Result setVisible(UserId user, CharacterId character, bool is_visible);
+
+    [[nodiscard]] Result queueAction(UserId user, CharacterId character, const Action& action);
+    /// Moves the character to the target of its last queued move, if any, and empties the queue.
+    [[nodiscard]] Result execute(UserId user, CharacterId character);
+    /// Removes the newest queued action. If there are none, the game master undoes the newest
+    /// execution instead, which returns the character to its earlier position and queue.
+    [[nodiscard]] Result undo(UserId user, CharacterId character);
 
     /// Moves a character so that it ends up at an index in the turn order.
     [[nodiscard]] Result moveInTurnOrder(UserId user, CharacterId character, std::size_t index);
