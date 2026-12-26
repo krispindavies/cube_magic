@@ -12,9 +12,9 @@ const radians = (degrees: number) => (degrees * Math.PI) / 180;
 describe("characters", () => {
   it("stand upright at normal angles and lean back when seen from above", () => {
     expect(leanFor(radians(-10))).toBe(0);
-    expect(leanFor(radians(35))).toBe(0);
-    expect(leanFor(radians(65))).toBeCloseTo(0.5);
-    expect(leanFor(radians(90))).toBe(1);
+    expect(leanFor(radians(60))).toBe(0);
+    expect(leanFor(radians(75))).toBeCloseTo(radians(15));
+    expect(leanFor(radians(90))).toBeCloseTo(radians(30));
   });
 
   it("are shown when their base is on or below the chosen level", () => {

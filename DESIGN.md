@@ -125,7 +125,7 @@ The game master and players can all add characters.
 A character is drawn as two parts:
 
 - **Base:** a horizontal disc, 2 inches thick, in its owner's color. Each player has one color, and so does the game master.
-- **Image:** an upright rectangle showing the image from the character's sheet. It always turns to face the camera, and leans back when seen from above so that it stays readable. The character's name is shown above it.
+- **Image:** an upright rectangle showing the image from the character's sheet. It always turns to face the camera, and its bottom edge always rests on the base. It is upright until the camera looks down at more than 60 degrees, then leans back gradually, up to 30 degrees when seen from directly above. It is at most 95% as wide as the base. The character's name is shown above it.
 
 | Size | Base | Height |
 | --- | --- | --- |

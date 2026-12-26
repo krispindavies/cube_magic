@@ -7,19 +7,19 @@ import { writeScreenColors } from "./screenColors";
 const BASE_THICKNESS_FT = 2 / 12;
 /** Leaves a gap between the bases of neighboring characters. */
 const BASE_FILL = 0.94;
+/** Widest an image can be, as a fraction of the base. Leaves 2.5% of the base on each side. */
+const IMAGE_FILL = 0.95;
 const HIDDEN_OPACITY = 0.45;
 
 /** Images stand upright until the camera looks down more steeply than this. */
-const LEAN_START = THREE.MathUtils.degToRad(40);
-const MAX_LEAN = THREE.MathUtils.degToRad(75);
+const LEAN_START = THREE.MathUtils.degToRad(60);
+/** How far images lean back when seen from directly above. */
+const MAX_LEAN = THREE.MathUtils.degToRad(30);
 
-/**
- * How far images lean back to stay readable, from 0 (upright) to 1 (furthest), given the angle in
- * radians at which the camera looks down.
- */
+/** How far images lean back, given the angle at which the camera looks down. Both are in radians. */
 export function leanFor(cameraElevation: number): number {
   const progress = (cameraElevation - LEAN_START) / (Math.PI / 2 - LEAN_START);
-  return Math.min(Math.max(progress, 0), 1);
+  return MAX_LEAN * Math.min(Math.max(progress, 0), 1);
 }
 
 /** Whether a character standing at a height is drawn. Its base rests on top of the level below. */
@@ -74,7 +74,6 @@ export class CharacterLayer {
     const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
     const heading = Math.atan2(right.y, right.x);
     const lean = leanFor(Math.asin(Math.min(Math.max(-direction.z, -1), 1)));
-    const cutHeight = (level + 1) * this.voxelSize[2];
 
     for (const figure of this.figures.values()) {
       const { group, image, label, character } = figure;
@@ -84,11 +83,7 @@ export class CharacterLayer {
         continue;
       }
       // Stand the image up and lean it back, then turn it.
-      image.rotation.set(Math.PI / 2 - MAX_LEAN * lean, 0, heading, "ZXY");
-      // Leaning would push it into any wall behind it, so also raise it above the cut. This is
-      // hard to notice from above.
-      const wallHeight = Math.max(0, cutHeight - group.position.z);
-      image.position.z = BASE_THICKNESS_FT + lean ** 2 * Math.min(wallHeight, image.scale.y);
+      image.rotation.set(Math.PI / 2 - lean, 0, heading, "ZXY");
 
       const top = new THREE.Vector3(0, image.scale.y, 0).applyEuler(image.rotation);
       const onScreen = top.add(image.position).add(group.position).project(camera);
@@ -150,6 +145,8 @@ export class CharacterLayer {
       z * this.voxelSize[2],
     );
     figure.base.scale.set(baseFeet * BASE_FILL, baseFeet * BASE_FILL, BASE_THICKNESS_FT);
+    // The image turns about its bottom edge, which rests on the base.
+    figure.image.position.z = BASE_THICKNESS_FT;
     figure.base.material.color.set(color);
     figure.label.textContent = character.name;
     figure.label.classList.toggle("concealed", !character.visible);
@@ -199,7 +196,8 @@ export class CharacterLayer {
   /** Makes the image as large as its size allows, without distorting it. */
   private fitImage(figure: Figure): void {
     const { baseFeet, heightFeet } = CHARACTER_SIZES[figure.character.size];
-    const height = Math.min(heightFeet, baseFeet / figure.aspect);
+    const maxWidth = baseFeet * BASE_FILL * IMAGE_FILL;
+    const height = Math.min(heightFeet, maxWidth / figure.aspect);
     figure.image.scale.set(height * figure.aspect, height, 1);
   }
 
