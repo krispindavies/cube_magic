@@ -73,7 +73,7 @@ Every character is owned by either the game master or one of the players.
 
 Play is primarily over the internet, with one or more players possibly on the host's local network. Both must be supported in the same game.
 
-Clients communicate with the backend using WebSocket over TLS.
+Clients communicate with the backend using WebSocket over TLS. Region data uses the binary format described in `include/cube_magic/protocol.hpp`. Everything else is JSON, described in `include/cube_magic/game_messages.hpp`, except for uploaded images.
 
 The owner's self-hosted web server acts as a reverse proxy. It handles TLS for a game address on the owner's domain and forwards that traffic to the backend. Local network players use the same address.
 
@@ -101,7 +101,7 @@ Regions may be as large as about 1200 ft x 1200 ft x 150 ft. That is 240 x 240 x
 | --- | --- | --- |
 | Base world | Stone, dirt, grass, brick, flagstone | Voxels |
 | Environmental objects | Buildings, trees | Not restricted to voxel shapes |
-| Characters | Player characters, non-player characters, enemies | To be decided |
+| Characters | Player characters, non-player characters, enemies | See [Characters](#characters) |
 
 ### Visual Style
 
@@ -117,6 +117,54 @@ A level is one layer of voxels. The user chooses the highest level to show, so t
 | Higher | Hidden |
 
 R and Page Up raise the chosen level. F and Page Down lower it.
+
+## Characters
+
+The game master and players can all add characters.
+
+A character is drawn as two parts:
+
+- **Base:** a horizontal disc, 2 inches thick, in its owner's color. Each player has one color, and so does the game master.
+- **Image:** an upright rectangle showing the image from the character's sheet. It always turns to face the camera, and leans back when seen from above so that it stays readable. The character's name is shown above it.
+
+| Size | Base | Height |
+| --- | --- | --- |
+| Small | 5 ft x 5 ft | 4 ft |
+| Medium | 5 ft x 5 ft | 8 ft |
+| Large | 10 ft x 10 ft | 16 ft |
+| Huge | 15 ft x 15 ft | 30 ft |
+| Gargantuan | 20 ft x 20 ft | 50 ft |
+
+A character is drawn in full if its base is on or below the chosen level, and not at all otherwise.
+
+A character can be removed from the map by its owner or the game master, using the right click menu. This also takes it out of the turn order, but keeps its sheet, so that it can be placed again.
+
+Until line of sight is added, the game master chooses when to reveal each of their characters to the players. The backend does not send players anything about a character they have not seen, except that it exists.
+
+If a player disconnects, their characters and queues stay in place. They control them again after rejoining with the same name.
+
+## Screen Layout
+
+### Turn Order
+
+A horizontal bar at the top of the screen shows a thumbnail for every character in the game world, including invisible ones, in turn order.
+
+- A character that the players have seen at least once is shown by its image. Until then, players see a grey ghost icon.
+- An arrow underneath marks the character whose turn it is.
+- The game master can drag thumbnails left and right to change the order.
+- Two arrows at the right end move the turn marker forward and back. Only the game master has these.
+
+The turn order only informs players who goes next. It does not restrict actions.
+
+### Side Panel
+
+Buttons on the right of the screen open a panel from the right side, covering 40% of the screen's width by default.
+
+| Icon | Panel |
+| --- | --- |
+| Gear | The player's settings |
+| Bust of a person | Character sheets for the characters that the player controls |
+| Book | Searchable library of game rules |
 
 ## Interactions
 
@@ -182,11 +230,9 @@ Maps are made in the application. The game master can edit the map during a game
 
 ## Planned Features
 
-- Character sheets for each character.
-- Turn order, advanced by the game master. It only informs players who goes next and does not restrict actions.
+- Full character sheets. For now, they hold a name, size, and image.
 - Dice rolls.
 - A searchable index of game rules.
-- A settings section in the web client, including the quality setting (currently set in the page address).
 
 ## Proposals
 
@@ -202,13 +248,10 @@ These are suggestions and have not been agreed.
 - How far back can the game master undo?
 - Which spell area shapes are needed besides spheres (e.g. cone, line, cube)?
 - Are characters locked to the grid, and how is diagonal and vertical distance measured?
-- How are characters larger or smaller than one 5 ft space handled?
 
 ### Networking
 
 - How do clients authenticate, and how is the game master role assigned?
-- Which message format should gameplay messages use? Region data uses the binary format described in `include/cube_magic/protocol.hpp`.
-- What happens when a client disconnects and reconnects?
 
 ### Web Client
 

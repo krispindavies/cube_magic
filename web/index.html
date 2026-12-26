@@ -9,12 +9,19 @@
   </head>
   <body data-state="loading">
     <canvas id="view"></canvas>
-    <div id="status" role="status">Connecting…</div>
+    <div id="names"></div>
+    <div id="turn-order" hidden></div>
+    <div id="hint" role="status"></div>
     <pre id="stats"></pre>
     <div id="help">
       Left drag or WASD: pan &nbsp; Right drag or Q/E: rotate &nbsp; Wheel: zoom &nbsp; R/F or Page Up/Down:
-      level
+      level &nbsp; Right click: menu
     </div>
+    <aside id="side-panel"></aside>
+    <div id="context-menu" hidden></div>
+    <div id="join"></div>
+    <div id="notice" role="alert"></div>
+    <div id="status" role="status">Connecting…</div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

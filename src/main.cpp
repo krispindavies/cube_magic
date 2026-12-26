@@ -1,3 +1,4 @@
+#include "cube_magic/game.hpp"
 #include "cube_magic/options.hpp"
 #include "cube_magic/protocol.hpp"
 #include "cube_magic/server.hpp"
@@ -9,18 +10,23 @@
 #include <exception>
 #include <iostream>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
 
-std::vector<cube_magic::Message> encodeMap(const cube_magic::Options& options) {
+struct Map {
+    cube_magic::Region region_;
+    std::size_t starting_level_{0};
+};
+
+Map generateMap(const cube_magic::Options& options) {
     if (options.map_ == cube_magic::MapType::UNDERGROUND) {
-        const cube_magic::UndergroundMap map = cube_magic::generateUnderground(options.seed_);
-        return cube_magic::encodeRegion(map.region_, map.starting_level_);
+        cube_magic::UndergroundMap map = cube_magic::generateUnderground(options.seed_);
+        return {std::move(map.region_), map.starting_level_};
     }
-    const cube_magic::Region region =
-        cube_magic::generateTerrain(cube_magic::FULL_REGION_SIZE, options.seed_);
-    return cube_magic::encodeRegion(region, region.size().z_ - 1);
+    return {cube_magic::generateTerrain(cube_magic::FULL_REGION_SIZE, options.seed_),
+            cube_magic::FULL_REGION_SIZE.z_ - 1};
 }
 
 }  // namespace
@@ -44,7 +50,9 @@ int main(const int argument_count, const char* const* const argument_values) {
             return EXIT_FAILURE;
         }
 
-        const std::vector<cube_magic::Message> messages = encodeMap(*options);
+        const Map map = generateMap(*options);
+        const std::vector<cube_magic::Message> messages =
+            cube_magic::encodeRegion(map.region_, map.starting_level_);
         std::size_t total_bytes = 0;
         for (const auto& message : messages) {
             total_bytes += message.size();
@@ -52,7 +60,8 @@ int main(const int argument_count, const char* const* const argument_values) {
         std::cout << "Generated region: " << messages.size() - 1 << " chunks, "
                   << total_bytes / 1024 << " KiB encoded\n";
 
-        cube_magic::runServer({options->address_, options->port_, options->web_root_}, messages);
+        cube_magic::Game game{map.region_};
+        cube_magic::runServer({options->address_, options->port_, options->web_root_}, messages, game);
         return EXIT_SUCCESS;
     } catch (const std::exception& error) {
         std::cerr << "Error: " << error.what() << '\n';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { AutoQuality, HIGHEST_QUALITY, readQualityMode, type QualityLevel } from "../src/quality";
+import { AutoQuality, HIGHEST_QUALITY, loadQualityMode, saveQualityMode, type QualityLevel } from "../src/quality";
 
 function runFrames(quality: AutoQuality, frameMs: number, totalMs: number): number {
   let changes = 0;
@@ -44,6 +44,12 @@ describe("AutoQuality", () => {
     expect(quality.level).toEqual({ smoothEdges: false, resolutionScale: 1 });
   });
 
+  it("leaves edge smoothing off when nothing helps", () => {
+    const quality = new AutoQuality();
+    drawFor(quality, 60_000, () => 40);
+    expect(quality.level).toEqual({ smoothEdges: false, resolutionScale: 1 });
+  });
+
   it("ignores gaps while the page is hidden", () => {
     const quality = new AutoQuality();
     for (let i = 0; i < 20; i++) {
@@ -62,10 +68,15 @@ describe("AutoQuality", () => {
   });
 });
 
-describe("readQualityMode", () => {
-  it("defaults to automatic", () => {
-    expect(readQualityMode("")).toBe("auto");
-    expect(readQualityMode("?quality=unknown")).toBe("auto");
-    expect(readQualityMode("?renderer=webgl&quality=high")).toBe("high");
+describe("saved quality mode", () => {
+  it("defaults to automatic and remembers the choice", () => {
+    const saved = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => void saved.set(key, value),
+    };
+    expect(loadQualityMode(storage)).toBe("auto");
+    saveQualityMode(storage, "high");
+    expect(loadQualityMode(storage)).toBe("high");
   });
 });

@@ -18,7 +18,11 @@ export class LevelSelector {
 
   /** Moves up or down, stopping at the top and bottom of the region. */
   move(levels: number): void {
-    this.wanted = Math.min(Math.max(this.wanted + levels, 0), this.levelCount - 1);
+    this.show(this.wanted + levels);
+  }
+
+  show(level: number): void {
+    this.wanted = Math.min(Math.max(level, 0), this.levelCount - 1);
     this.requestIfNeeded();
   }
 

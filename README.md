@@ -8,7 +8,7 @@ Cube Magic does not implement the rules of any specific game. It focuses on the 
 
 ## Status
 
-The backend generates a full-size region (1200 ft x 1200 ft x 150 ft), either open terrain or an underground map with caverns and a dungeon. The web client lets you pan around it and look inside one level at a time. There are no characters, actions, or logins yet.
+The backend generates a full-size region (1200 ft x 1200 ft x 150 ft), either open terrain or an underground map with caverns and a dungeon. The web client lets you pan around it and look inside one level at a time. Several people can join the same game, add characters, and share a turn order. Characters cannot move or act yet.
 
 See [DESIGN.md](DESIGN.md) for the architecture and open questions.
 
@@ -44,6 +44,8 @@ By default only the same computer can connect. There are no logins or encryption
 | Mouse wheel | Zoom |
 | R or Page Up | Show one level higher |
 | F or Page Down | Show one level lower |
+| Right click | Open a menu for a character or tile |
+| Click a thumbnail | Look at that character |
 
 A level is one layer of voxels, 2.5 ft tall. Everything above the chosen level is hidden.
 
@@ -56,17 +58,21 @@ A level is one layer of voxels, 2.5 ft tall. Everything above the chosen level i
 
 Add `--seed <number>` for a different version. The dungeon's layout stays the same.
 
-The top left corner shows the frame rate, the drawing quality, and whether WebGPU or WebGL 2 is in use.
+The bottom left corner shows the frame rate, the drawing quality, and whether WebGPU or WebGL 2 is in use.
 
-### Page Address Options
+The drawing quality can be changed in the settings panel. If the view does not work with WebGPU, open <http://localhost:8080/?renderer=webgl> to use WebGL 2 instead.
 
-There is no settings section yet, so these are set in the page address, for example <http://localhost:8080/?quality=high>.
+### Joining a Game
 
-| Option | Effect |
-| --- | --- |
-| `quality=auto` | Default. If the frame rate is low, turns off edge smoothing and then lowers the drawing resolution, keeping only changes that help. |
-| `quality=high` | Always uses edge smoothing and full resolution |
-| `renderer=webgl` | Uses WebGL 2 even if WebGPU is available |
+Enter a name and choose whether to join as a player or the game master. There are no passwords. Anyone who can reach the page can join, and can take over a disconnected user by entering the same name.
+
+To try out several users on one computer, open the page in more than one window.
+
+- **Adding a character:** open the characters panel on the right, add it, then place it on the map.
+- **Hidden characters:** the game master's characters are hidden from players until revealed, using the character's sheet or right click menu.
+- **Turn order:** the game master can drag the thumbnails at the top, and change whose turn it is with the arrows.
+
+Characters and images are lost when the backend stops.
 
 ## Tests
 

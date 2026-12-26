@@ -27,14 +27,19 @@ const SETTLE_MS = 500;
 /** Longer gaps mean the page was hidden or the computer slept, not that drawing is slow. */
 const MAX_FRAME_MS = 500;
 
-/** Reads the mode from the page address, for example "?quality=high". */
-export function readQualityMode(search: string): QualityMode {
-  return new URLSearchParams(search).get("quality") === "high" ? "high" : "auto";
+const STORAGE_KEY = "cubeMagic.quality";
+
+export function loadQualityMode(storage: Pick<Storage, "getItem">): QualityMode {
+  return storage.getItem(STORAGE_KEY) === "high" ? "high" : "auto";
+}
+
+export function saveQualityMode(storage: Pick<Storage, "setItem">, mode: QualityMode): void {
+  storage.setItem(STORAGE_KEY, mode);
 }
 
 /**
  * Lowers quality one level at a time while the frame rate is too low, and undoes the last step if
- * it did not help enough. Otherwise it never raises quality by itself: screens cap the frame rate,
+ * lowering the resolution did not help enough. Otherwise it never raises quality by itself: screens cap the frame rate,
  * so there is no telling whether a higher level would keep up.
  */
 export class AutoQuality {
@@ -80,7 +85,10 @@ export class AutoQuality {
     this.totalMs = 0;
     this.frames = 0;
     if (framesPerSecond < MIN_FRAMES_PER_SECOND && this.previousRate !== null) {
-      if (framesPerSecond < this.previousRate * MIN_IMPROVEMENT) {
+      // Leave edge smoothing off regardless. It is costly, and its benefit can be masked while
+      // another window is using the GPU.
+      const isResolutionStep = LEVELS[this.index - 1]!.resolutionScale !== this.level.resolutionScale;
+      if (isResolutionStep && framesPerSecond < this.previousRate * MIN_IMPROVEMENT) {
         this.index--;
         this.isSettled = true;
         return true;

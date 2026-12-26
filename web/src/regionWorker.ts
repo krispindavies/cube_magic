@@ -68,7 +68,8 @@ function handleBackendMessage(buffer: ArrayBuffer): void {
   // Faces depend on neighboring voxels, so wait until every chunk has arrived.
   if (volume.isComplete && !wasComplete) {
     buildAllMeshes(volume);
-    send({ kind: "complete" });
+    const voxelTypes = volume.copyTypes();
+    send({ kind: "complete", voxelTypes }, [voxelTypes.buffer]);
   }
 }
 

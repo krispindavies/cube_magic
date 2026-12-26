@@ -35,6 +35,11 @@ export class VoxelVolume {
     return this.voxels[x + sizeX * (y + sizeY * z)]!;
   }
 
+  /** Copies every voxel type as one byte, ordered by x, then y, then z. */
+  copyTypes(): Uint8Array<ArrayBuffer> {
+    return Uint8Array.from(this.voxels);
+  }
+
   apply(chunk: Chunk): void {
     const [chunkX, chunkY, chunkZ] = chunk.position;
     const [countX, countY, countZ] = this.chunkCounts;

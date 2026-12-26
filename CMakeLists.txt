@@ -14,6 +14,9 @@ find_package(Boost 1.83 REQUIRED)
 find_package(Threads REQUIRED)
 
 add_library(cube_magic_core STATIC
+    src/game.cpp
+    src/game_messages.cpp
+    src/json.cpp
     src/noise.cpp
     src/options.cpp
     src/protocol.cpp
@@ -36,6 +39,8 @@ if(BUILD_TESTING)
     find_package(GTest REQUIRED)
     include(GoogleTest)
     add_executable(cube_magic_tests
+        test/game_messages_test.cpp
+        test/game_test.cpp
         test/options_test.cpp
         test/protocol_test.cpp
         test/region_test.cpp

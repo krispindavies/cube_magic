@@ -1,11 +1,12 @@
 import * as THREE from "three/webgpu";
-import { attribute, output, sRGBTransferOETF, texture, uv, vec4 } from "three/tsl";
+import { attribute, texture, uv } from "three/tsl";
 import { MapControls } from "three/addons/controls/MapControls.js";
 
 import { panOffset, type KeyboardInput } from "./keyboardCamera";
 import type { BlockMeshes, CutMeshes, LeveledMeshData, MeshData } from "./mesher";
 import type { RegionInfo } from "./protocol";
 import { HIGHEST_QUALITY, type QualityLevel } from "./quality";
+import { writeScreenColors } from "./screenColors";
 import { generateTexturePixels, TEXTURE_EDGE, TextureLayer } from "./textureLayers";
 
 const SKY_COLOR = 0x9cc7e8;
@@ -39,7 +40,9 @@ interface Smoothing {
  */
 export class RegionView {
   readonly renderer: THREE.WebGPURenderer;
-  private readonly scene = new THREE.Scene();
+  readonly scene = new THREE.Scene();
+  /** Called before each frame is drawn, once the camera is in place. */
+  onBeforeDraw: (camera: THREE.PerspectiveCamera) => void = () => {};
   private readonly camera = new THREE.PerspectiveCamera(50, 1, 2, 6000);
   private readonly controls: MapControls;
   private readonly bounds = new THREE.Box3();
@@ -166,11 +169,36 @@ export class RegionView {
     this.setBackground(this.isCut(this.level) ? CUTAWAY_COLOR : SKY_COLOR);
   }
 
+  /** Moves the view to a point on the map, in feet, keeping its angle and distance. */
+  lookAt(x: number, y: number, height: number): void {
+    const { target } = this.controls;
+    this.camera.position.x += x - target.x;
+    this.camera.position.y += y - target.y;
+    target.x = x;
+    target.y = y;
+    this.targetHeight = height;
+  }
+
+  /** A ray in feet through a position on the page. */
+  rayThrough(clientX: number, clientY: number): THREE.Raycaster {
+    const bounds = this.canvas.getBoundingClientRect();
+    const position = new THREE.Vector2(
+      ((clientX - bounds.left) / bounds.width) * 2 - 1,
+      1 - ((clientY - bounds.top) / bounds.height) * 2,
+    );
+    this.camera.updateMatrixWorld();
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(position, this.camera);
+    return raycaster;
+  }
+
   render(input: KeyboardInput, seconds: number): void {
     this.applyKeyboard(input, seconds);
     this.followLevel(seconds);
     this.controls.update(seconds);
     this.keepTargetInBounds();
+    this.camera.updateMatrixWorld();
+    this.onBeforeDraw(this.camera);
     this.renderer.setRenderTarget(this.smoothing?.target ?? null);
     this.renderer.render(this.scene, this.camera);
     const { drawCalls, triangles } = this.renderer.info.render;
@@ -309,12 +337,6 @@ function createTranslucentMaterial(
   material.opacity = opacity;
   material.depthWrite = false;
   return material;
-}
-
-/** Makes a material write final sRGB colors. Every material in the scene needs this. */
-function writeScreenColors(material: THREE.NodeMaterial): void {
-  const color = output as THREE.Node<"vec4">;
-  material.outputNode = vec4(sRGBTransferOETF(color.rgb) as THREE.Node<"vec3">, color.a);
 }
 
 function createMesh(data: MeshData, material: THREE.Material): THREE.Mesh {

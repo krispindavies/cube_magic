@@ -15,6 +15,6 @@ export type WorkerMessage =
   | { readonly kind: "regionInfo"; readonly info: RegionInfo }
   | { readonly kind: "progress"; readonly received: number; readonly total: number }
   | { readonly kind: "blockMeshes"; readonly meshes: BlockMeshes }
-  | { readonly kind: "complete" }
+  | { readonly kind: "complete"; readonly voxelTypes: Uint8Array<ArrayBuffer> }
   | { readonly kind: "cutMeshes"; readonly meshes: CutMeshes }
   | { readonly kind: "error"; readonly message: string };
