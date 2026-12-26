@@ -45,13 +45,22 @@ export class CharacterLayer {
   private readonly figures = new Map<number, Figure>();
   private readonly loader = new THREE.TextureLoader();
   private readonly placeholder = createPlaceholder();
+  /** Surrounds the base of the selected character. */
+  private readonly selectionRing = createSelectionRing();
+  private selectedId: number | null = null;
 
   constructor(
     private readonly scene: THREE.Scene,
     /** Holds the names, which are page elements so that they stay sharp at any resolution. */
     private readonly labels: HTMLElement,
     private readonly voxelSize: Vector3Tuple,
-  ) {}
+  ) {
+    scene.add(this.selectionRing);
+  }
+
+  select(characterId: number | null): void {
+    this.selectedId = characterId;
+  }
 
   setState(state: GameState): void {
     const placed = knownCharacters(state).filter((character) => character.position !== null);
@@ -74,6 +83,16 @@ export class CharacterLayer {
     const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
     const heading = Math.atan2(right.y, right.x);
     const lean = leanFor(Math.asin(Math.min(Math.max(-direction.z, -1), 1)));
+
+    const selected = this.selectedId === null ? undefined : this.figures.get(this.selectedId);
+    const selectedPosition = selected?.character.position ?? null;
+    this.selectionRing.visible = selectedPosition !== null && isCharacterShown(selectedPosition, level);
+    if (selected !== undefined) {
+      const { baseFeet } = CHARACTER_SIZES[selected.character.size];
+      this.selectionRing.position.copy(selected.group.position);
+      this.selectionRing.position.z += BASE_THICKNESS_FT;
+      this.selectionRing.scale.set(baseFeet, baseFeet, 1);
+    }
 
     for (const figure of this.figures.values()) {
       const { group, image, label, character } = figure;
@@ -211,6 +230,14 @@ export class CharacterLayer {
     }
     figure.label.remove();
   }
+}
+
+function createSelectionRing(): THREE.Mesh {
+  const material = new THREE.MeshBasicNodeMaterial({ color: "#ffffff" });
+  writeScreenColors(material);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.47, 0.56, 48), material);
+  ring.visible = false;
+  return ring;
 }
 
 /** Draws a simple figure for characters without an image. */

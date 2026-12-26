@@ -5,6 +5,7 @@ import { CHARACTER_SIZES, currentUser, knownCharacters, type GameState, type Kno
 import { shrinkImage } from "./imageScaling";
 import { readKeyboard } from "./keyboardCamera";
 import { levelChangeFor, LevelSelector } from "./levelSelector";
+import { PlanLayer } from "./planLayer";
 import type { RegionInfo, Vector3Tuple } from "./protocol";
 import { AutoQuality, HIGHEST_QUALITY, loadQualityMode, saveQualityMode, type QualityMode } from "./quality";
 import { RegionView } from "./regionView";
@@ -67,6 +68,11 @@ function trackHeldKeys(): ReadonlySet<string> {
   return heldCodes;
 }
 
+/** What the next left click on the map will do, instead of selecting. */
+type PendingClick =
+  | { readonly kind: "place"; readonly character: KnownCharacter }
+  | { readonly kind: "sphere"; readonly character: KnownCharacter; readonly center: Vector3Tuple };
+
 /** Connects the region, the game's state, and the user interface. */
 class App {
   private readonly worker = new Worker(new URL("./regionWorker.ts", import.meta.url), { type: "module" });
@@ -83,8 +89,9 @@ class App {
   private levelSelector: LevelSelector | null = null;
   private characterLayer: CharacterLayer | null = null;
   private state: GameState | null = null;
-  /** The character that the next click on the map will place. */
-  private placing: KnownCharacter | null = null;
+  private planLayer: PlanLayer | null = null;
+  private pendingClick: PendingClick | null = null;
+  private selectedId: number | null = null;
 
   constructor(
     private readonly view: RegionView,
@@ -115,12 +122,15 @@ class App {
     });
     const send = this.connection.send.bind(this.connection);
     this.joinScreen = new JoinScreen(send);
-    this.turnOrderBar = new TurnOrderBar(send, (id) => this.focusOnCharacter(id));
+    this.turnOrderBar = new TurnOrderBar(send, (id) => {
+      this.select(id);
+      this.focusOnCharacter(id);
+    });
     this.settings = new SettingsPanel(send, qualityMode, onQualityChange);
     this.sheets = new CharacterSheets({
       send,
       chooseImage: (id, file) => void this.uploadImage(id, file),
-      startPlacing: (character) => this.setPlacing(character),
+      startPlacing: (character) => this.setPendingClick({ kind: "place", character }),
     });
     this.sheetsTab = { title: "Characters", icon: PERSON, content: this.sheets.element };
     const rules = createElement("p", {}, "The searchable rules library will be added in a later version.");
@@ -132,8 +142,10 @@ class App {
 
     this.worker.onerror = (event) => this.fail(`Could not load the region: ${event.message}`);
     this.worker.onmessage = (event: MessageEvent<WorkerMessage>) => this.handleWorkerMessage(event.data);
-    view.onBeforeDraw = (camera) =>
+    view.onBeforeDraw = (camera) => {
       this.characterLayer?.update(camera, view.shownLevel, canvas.clientWidth, canvas.clientHeight);
+      this.planLayer?.update(camera, view.shownLevel, canvas.clientWidth, canvas.clientHeight);
+    };
     this.listenForKeys();
     this.listenForClicks(canvas);
   }
@@ -153,8 +165,10 @@ class App {
         this.region = message.info;
         this.view.showRegion(message.info);
         this.characterLayer = new CharacterLayer(this.view.scene, findElement("names"), message.info.voxelSize);
+        this.planLayer = new PlanLayer(this.view.scene, findElement("names"), message.info.voxelSize);
         if (this.state !== null) {
           this.characterLayer.setState(this.state);
+          this.planLayer.setState(this.state);
         }
         break;
       case "progress":
@@ -190,6 +204,21 @@ class App {
     this.settings.setState(state);
     this.sheets.setState(state);
     this.characterLayer?.setState(state);
+    this.planLayer?.setState(state);
+    if (this.selectedCharacter() === null) {
+      this.select(null);
+    }
+  }
+
+  private select(id: number | null): void {
+    this.selectedId = id;
+    this.characterLayer?.select(id);
+  }
+
+  /** The selected character, if it is still on the map. */
+  private selectedCharacter(): KnownCharacter | null {
+    const characters = this.state === null ? [] : knownCharacters(this.state);
+    return characters.find((character) => character.id === this.selectedId && character.position !== null) ?? null;
   }
 
   private async uploadImage(characterId: number, file: File): Promise<void> {
@@ -221,16 +250,39 @@ class App {
     );
   }
 
-  private setPlacing(character: KnownCharacter | null): void {
-    this.placing = character;
-    document.body.classList.toggle("placing", character !== null);
-    findElement("hint").textContent =
-      character === null ? "" : `Click the map to place ${character.name}, or press Esc to cancel`;
+  private setPendingClick(pending: PendingClick | null): void {
+    this.pendingClick = pending;
+    document.body.classList.toggle("placing", pending !== null);
+    let hint = "";
+    if (pending?.kind === "place") {
+      hint = `Click the map to place ${pending.character.name}, or press Esc to cancel`;
+    } else if (pending?.kind === "sphere") {
+      hint = "Click a tile to set the sphere's radius, or press Esc to cancel";
+    }
+    findElement("hint").textContent = hint;
+  }
+
+  /** Uses a click on a tile for what the user started earlier. */
+  private finishPendingClick(pending: PendingClick, tile: Vector3Tuple | null): void {
+    if (tile === null) {
+      showNotice("Choose a tile with open ground");
+    } else if (pending.kind === "place") {
+      this.placeCharacter(pending.character, tile);
+    } else {
+      this.connection.send({
+        type: "queueAction",
+        character: pending.character.id,
+        action: "castSphere",
+        target: pending.center,
+        edge: tile,
+      });
+      this.setPendingClick(null);
+    }
   }
 
   private placeCharacter(character: KnownCharacter, position: Vector3Tuple): void {
     this.connection.send({ type: "placeCharacter", character: character.id, position });
-    this.setPlacing(null);
+    this.setPendingClick(null);
   }
 
   private listenForKeys(): void {
@@ -240,7 +292,7 @@ class App {
         return;
       }
       if (event.code === "Escape") {
-        this.setPlacing(null);
+        this.setPendingClick(null);
       }
       const change = levelChangeFor(event.code);
       if (change !== 0) {
@@ -271,12 +323,12 @@ class App {
       if (!isClick || this.state === null) {
         return;
       }
-      if (event.button === 0 && this.placing !== null) {
-        const tile = this.pick(event).tile;
-        if (tile === null) {
-          showNotice("Characters must stand on open ground");
+      if (event.button === 0) {
+        const { character, tile } = this.pick(event);
+        if (this.pendingClick !== null) {
+          this.finishPendingClick(this.pendingClick, tile);
         } else {
-          this.placeCharacter(this.placing, tile);
+          this.select(character?.id ?? null);
         }
       } else if (event.button === 2) {
         this.openContextMenu(event);
@@ -305,11 +357,59 @@ class App {
 
   private openContextMenu(event: PointerEvent): void {
     const { character, tile } = this.pick(event);
-    if (character !== null) {
-      this.contextMenu.open(event.clientX, event.clientY, character.name, this.characterMenu(character));
-    } else if (tile !== null) {
-      this.contextMenu.open(event.clientX, event.clientY, "Empty tile", this.tileMenu(tile));
+    const target = character?.position ?? tile;
+    if (target === null) {
+      return;
     }
+    const selected = this.selectedCharacter();
+    // Without a selection, a character's menu acts on that character.
+    const actor = selected ?? character;
+    const items: MenuItem[] = [];
+    if (actor !== null && actor.canControl) {
+      items.push(...this.actionMenu(actor, target, character, event));
+    }
+    items.push(...(character === null ? this.tileMenu(target) : this.characterMenu(character)));
+    const subject = character?.name ?? "Empty tile";
+    const title = selected === null || selected === character ? subject : `${selected.name} → ${subject}`;
+    this.contextMenu.open(event.clientX, event.clientY, title, items);
+  }
+
+  /** Actions for a character, aimed at a tile that may hold another character. */
+  private actionMenu(
+    actor: KnownCharacter,
+    target: Vector3Tuple,
+    occupant: KnownCharacter | null,
+    event: PointerEvent,
+  ): MenuItem[] {
+    const { connection } = this;
+    const character = actor.id;
+    const items: MenuItem[] = [];
+    if (occupant === null) {
+      items.push({
+        label: "Move",
+        run: () => connection.send({ type: "queueAction", character, action: "move", target }),
+      });
+    }
+    if (occupant?.id !== actor.id) {
+      items.push({
+        label: "Attack",
+        run: () => connection.send({ type: "queueAction", character, action: "attack", target }),
+      });
+    }
+    const castMenu: MenuItem[] = [
+      { label: "Sphere", run: () => this.setPendingClick({ kind: "sphere", character: actor, center: target }) },
+    ];
+    items.push({
+      label: "Cast ▸",
+      run: () => this.contextMenu.open(event.clientX, event.clientY, "Cast", castMenu),
+    });
+    if (actor.canUndo) {
+      items.push({ label: "Undo", run: () => connection.send({ type: "undo", character }) });
+    }
+    if (actor.queue.length > 0) {
+      items.push({ label: "Execute", run: () => connection.send({ type: "execute", character }) });
+    }
+    return items;
   }
 
   private characterMenu(character: KnownCharacter): MenuItem[] {

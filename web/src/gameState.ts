@@ -14,6 +14,11 @@ export interface User {
   readonly connected: boolean;
 }
 
+/** Positions are in voxels. */
+export type QueuedAction =
+  | { readonly action: "move" | "attack"; readonly target: Vector3Tuple }
+  | { readonly action: "castSphere"; readonly target: Vector3Tuple; readonly edge: Vector3Tuple };
+
 /** A character that the players have not seen yet. Never sent to the game master. */
 export interface UnknownCharacter {
   readonly id: number;
@@ -34,6 +39,10 @@ export interface KnownCharacter {
   readonly visible: boolean;
   /** Whether this user controls the character. */
   readonly canControl: boolean;
+  /** Intended actions, oldest first. */
+  readonly queue: readonly QueuedAction[];
+  /** Whether this user has something to undo. */
+  readonly canUndo: boolean;
 }
 
 export type Character = UnknownCharacter | KnownCharacter;
@@ -69,6 +78,8 @@ export type GameRequest =
   | { readonly type: "updateCharacter"; readonly character: number; readonly name: string; readonly size: CharacterSize }
   | { readonly type: "placeCharacter"; readonly character: number; readonly position: Vector3Tuple }
   | { readonly type: "removeCharacter"; readonly character: number }
+  | ({ readonly type: "queueAction"; readonly character: number } & QueuedAction)
+  | { readonly type: "execute" | "undo"; readonly character: number }
   | { readonly type: "setVisible"; readonly character: number; readonly visible: boolean }
   | { readonly type: "moveInTurnOrder"; readonly character: number; readonly index: number }
   | { readonly type: "advanceTurn"; readonly forward: boolean };

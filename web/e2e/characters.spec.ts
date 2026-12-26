@@ -98,3 +98,43 @@ test("the right click menu removes a character", async ({ page }) => {
   await page.locator("#context-menu").getByRole("button", { name: "Remove" }).click();
   await expect(label).toHaveCount(0);
 });
+
+test("plans are shared, executed, and undone", async ({ browser }) => {
+  const viewport = { width: 900, height: 500 };
+  const master = await (await browser.newContext({ viewport })).newPage();
+  const player = await (await browser.newContext({ viewport })).newPage();
+  const problems = [collectProblems(master), collectProblems(player)];
+  await Promise.all([master.goto("/"), player.goto("/")]);
+  await join(master, "Morgan", "gameMaster");
+  await join(player, "Cora", "player");
+  await player.getByRole("button", { name: "Characters" }).click();
+  await addCharacter(player, "Cleric", 200, 300);
+  await expect(names(master).filter({ hasText: "Cleric" })).toBeVisible();
+  await player.getByRole("button", { name: "Characters" }).click();
+
+  // Clicking the thumbnail selects the character and centers the view on it.
+  const choose = async (page: Page, x: number, y: number, ...labels: string[]) => {
+    await page.locator("#view").click({ button: "right", position: { x, y } });
+    for (const label of labels) {
+      await page.locator("#context-menu").getByRole("button", { name: label }).click();
+    }
+  };
+  const plans = (page: Page) => page.locator(".plan-label");
+  await player.locator("#turn-order .thumbnail[title=Cleric]").click();
+  await choose(player, 560, 300, "Move");
+  await expect(plans(master)).toHaveText([/^\d+ ft$/]);
+  await choose(player, 600, 330, "Attack");
+  await choose(player, 620, 200, "Cast", "Sphere");
+  await player.locator("#view").click({ position: { x: 660, y: 200 } });
+  await expect(plans(master)).toHaveText([/ft$/, /ft$/, /ft radius$/]);
+  await choose(player, 600, 330, "Undo");
+  await expect(plans(master)).toHaveCount(2);
+  await choose(player, 600, 330, "Execute");
+  await expect(plans(master)).toHaveCount(0);
+
+  // The game master can undo the execution, which brings the plan back.
+  await master.locator("#turn-order .thumbnail[title=Cleric]").click();
+  await choose(master, 600, 330, "Undo");
+  await expect(plans(player)).toHaveCount(2);
+  expect(problems).toEqual([[], []]);
+});
